@@ -40,8 +40,15 @@ export type Factura = {
   storage_path: string | null;
   cobrada: boolean;
   cobrada_fecha: string | null;
+  // 'borrador': generada sola el día 5-7, sin número ni PDF, invisible para el
+  // propietario hasta que se aprueba. Las anteriores a la migración son 'emitida'.
+  estado: EstadoFactura;
+  emitida_at: string | null;
+  notificada_at: string | null;
   created_at: string;
 };
+
+export type EstadoFactura = "borrador" | "emitida";
 
 // Factura subida a mano (recibida / de gasto), archivada por su fecha.
 export type FacturaSubida = {

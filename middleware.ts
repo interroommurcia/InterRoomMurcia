@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { jwtVerify } from "jose";
+import { actualizarSesionPropietario } from "./lib/propietario/middleware";
 
 const COOKIE = "ir_session";
 
@@ -112,8 +113,14 @@ async function logUnauthorized(req: NextRequest, reason: string) {
 }
 
 export async function middleware(req: NextRequest) {
-  const token = req.cookies.get(COOKIE)?.value;
   const path = req.nextUrl.pathname;
+
+  // Portal del propietario: otra sesión (Supabase Auth), solo se refresca aquí.
+  if (path === "/propietario" || path.startsWith("/propietario/") || path.startsWith("/api/propietario/")) {
+    return actualizarSesionPropietario(req);
+  }
+
+  const token = req.cookies.get(COOKIE)?.value;
 
   if (token) {
     try {
@@ -149,5 +156,5 @@ export async function middleware(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/admin/((?!login).*)", "/api/admin/:path*"],
+  matcher: ["/admin/((?!login).*)", "/api/admin/:path*", "/propietario", "/propietario/:path*", "/api/propietario/:path*"],
 };

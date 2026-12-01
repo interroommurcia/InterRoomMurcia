@@ -2,11 +2,12 @@ import { getSupabaseAdmin } from "./supabaseAdmin";
 
 const BUCKET = "documentos";
 
-export type CategoriaDocumento = "factura" | "seguro" | "dni" | "contrato" | "nomina" | "otro";
+export type CategoriaDocumento = "factura" | "seguro" | "escritura" | "dni" | "contrato" | "nomina" | "otro";
 
 export const CATEGORIAS_DOCUMENTO: { value: CategoriaDocumento; label: string }[] = [
   { value: "factura", label: "Factura" },
   { value: "seguro", label: "Seguro" },
+  { value: "escritura", label: "Escritura" },
   { value: "dni", label: "DNI / NIE" },
   { value: "contrato", label: "Contrato" },
   { value: "nomina", label: "Nómina / Solvencia" },
@@ -59,6 +60,8 @@ export async function subirClienteDocumento(
   categoria: CategoriaDocumento,
   buffer: Buffer,
   contentType: string,
+  // Solo desde el portal del propietario (columnas de migration_portal_propietario.sql).
+  extra?: { propiedad_id?: string | null; vence_el?: string | null; subido_por?: "admin" | "propietario" },
 ): Promise<ClienteDocumento> {
   const admin = getSupabaseAdmin();
   await admin.storage.createBucket(BUCKET, { public: false }).catch(() => {});
@@ -68,7 +71,7 @@ export async function subirClienteDocumento(
 
   const { data, error } = await admin
     .from("cliente_documentos")
-    .insert({ cliente_id: clienteId, nombre, categoria, storage_path: path, content_type: contentType })
+    .insert({ cliente_id: clienteId, nombre, categoria, storage_path: path, content_type: contentType, ...(extra ?? {}) })
     .select()
     .single();
   if (error) throw error;

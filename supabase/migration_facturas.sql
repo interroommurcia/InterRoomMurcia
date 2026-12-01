@@ -1,6 +1,6 @@
 -- ============================================================
 -- FACTURACIÓN: datos fiscales del cliente, histórico de facturas
--- emitidas (se conservan 6 meses), numeración con memoria del
+-- emitidas (se conservan 6 años, ver limpiarFacturasAntiguas), numeración con memoria del
 -- último número usado y bucket privado para los PDF.
 -- ============================================================
 

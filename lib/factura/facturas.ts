@@ -21,9 +21,13 @@ function nombreArchivo(input: { fecha: string; cliente_nif?: string | null; nume
   return `${mesAnio}_${dni}_${num}.pdf`;
 }
 
-function rowToFactura(r: Record<string, unknown>): Factura {
+export function rowToFactura(r: Record<string, unknown>): Factura {
   return {
     ...(r as Factura),
+    numero: (r.numero as string | null) ?? "",
+    estado: r.estado === "borrador" ? "borrador" : "emitida",
+    emitida_at: (r.emitida_at as string | null) ?? null,
+    notificada_at: (r.notificada_at as string | null) ?? null,
     base: Number(r.base),
     iva_pct: Number(r.iva_pct),
     iva_importe: Number(r.iva_importe),
@@ -72,10 +76,17 @@ export async function crearFactura(input: NuevaFacturaInput): Promise<Factura> {
   if (error) throw error;
   const factura = rowToFactura(data);
 
-  // Render + guardado del PDF. Si algo falla aquí la factura queda registrada
-  // sin PDF (se puede regenerar), pero no perdemos el asiento.
+  await guardarPdfFactura(factura);
+  await setUltimoNumero(input.numero);
+  return factura;
+}
+
+// Render + guardado del PDF. Si algo falla aquí la factura queda registrada
+// sin PDF (se regenera al descargarla), pero no perdemos el asiento.
+export async function guardarPdfFactura(factura: Factura): Promise<void> {
+  const admin = getSupabaseAdmin();
   const pdf = await renderFacturaPdf(factura);
-  const path = `${factura.cliente_id ?? "sin-cliente"}/${nombreArchivo(input)}`;
+  const path = `${factura.cliente_id ?? "sin-cliente"}/${nombreArchivo(factura)}`;
   const { error: upErr } = await admin.storage.from(BUCKET).upload(path, pdf, {
     contentType: "application/pdf",
     upsert: true,
@@ -86,18 +97,18 @@ export async function crearFactura(input: NuevaFacturaInput): Promise<Factura> {
   } else {
     console.warn("[factura/upload]", upErr.message);
   }
-
-  await setUltimoNumero(input.numero);
-  return factura;
 }
 
+// Solo emitidas: los borradores tienen su propio panel (lib/factura/borradores).
+// Se filtra en JS y no con .eq("estado") para no romper antes de correr
+// migration_portal_propietario.sql (sin la columna, todo cuenta como emitida).
 export async function listarFacturas(clienteId?: string): Promise<Factura[]> {
   const admin = getSupabaseAdmin();
   let q = admin.from("facturas").select("*").order("created_at", { ascending: false });
   if (clienteId) q = q.eq("cliente_id", clienteId);
   const { data, error } = await q;
   if (error) throw error;
-  return (data ?? []).map(rowToFactura);
+  return (data ?? []).map(rowToFactura).filter((f) => f.estado === "emitida");
 }
 
 export async function getFactura(id: string): Promise<Factura | null> {
@@ -168,9 +179,32 @@ export async function eliminarFactura(id: string): Promise<void> {
   if (error) throw error;
 }
 
-// Autoborrado DESACTIVADO: el archivo de facturas es permanente (fiscal).
-// Se conserva la función como no-op por si el cron de Vercel sigue llamándola
-// hasta que se despliegue la retirada del cron en vercel.json.
+// Conservación: 6 años (plazo del Código de Comercio, que cubre los 4 de
+// Hacienda). Se cuentan años naturales completos desde el cierre del año de la
+// factura: en 2033 se borran las de 2026 y anteriores. Afecta a las emitidas y
+// a las subidas a mano (facturas_subidas), con sus PDF.
+export const ANIOS_CONSERVACION = 6;
+
+function fechaLimiteConservacion(): string {
+  return `${new Date().getUTCFullYear() - ANIOS_CONSERVACION}-01-01`;
+}
+
+async function borrarFilasYArchivos(tabla: "facturas" | "facturas_subidas", limite: string): Promise<number> {
+  const admin = getSupabaseAdmin();
+  const { data, error } = await admin.from(tabla).select("id, storage_path").lt("fecha", limite);
+  if (error) throw error;
+  const filas = (data ?? []) as { id: string; storage_path: string | null }[];
+  if (filas.length === 0) return 0;
+  const paths = filas.map((f) => f.storage_path).filter((p): p is string => !!p);
+  if (paths.length) await admin.storage.from(BUCKET).remove(paths).catch(() => {});
+  const { error: delErr } = await admin.from(tabla).delete().in("id", filas.map((f) => f.id));
+  if (delErr) throw delErr;
+  return filas.length;
+}
+
 export async function limpiarFacturasAntiguas(): Promise<number> {
-  return 0;
+  const limite = fechaLimiteConservacion();
+  const emitidas = await borrarFilasYArchivos("facturas", limite);
+  const subidas = await borrarFilasYArchivos("facturas_subidas", limite);
+  return emitidas + subidas;
 }

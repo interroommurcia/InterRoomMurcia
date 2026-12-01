@@ -90,6 +90,16 @@ export default function NuevoContratoGestionForm() {
     }));
   }
 
+  // Tarifa por modalidad: tradicional 10% + IVA, por habitaciones 15% + IVA.
+  // Si el admin eligió "manual" se respeta su texto libre.
+  function cambiarModalidad(modalidad: ModalidadAlquiler) {
+    setDatos((p) => {
+      if (p.modelo_comision === "manual") return { ...p, modalidad_alquiler: modalidad };
+      const modelo: ModeloComisionGestion = modalidad === "habitaciones" ? "mensual_15" : "mensual_10";
+      return { ...p, modalidad_alquiler: modalidad, modelo_comision: modelo, comision_pct: modalidad === "habitaciones" ? 15 : 10 };
+    });
+  }
+
   function cambiarModeloComision(modelo: ModeloComisionGestion) {
     setDatos((p) => {
       let pct = p.comision_pct;
@@ -209,12 +219,12 @@ export default function NuevoContratoGestionForm() {
             <ModeloChip
               active={datos.modalidad_alquiler === "tradicional"}
               label="Alquiler tradicional (vivienda completa)"
-              onClick={() => setDatos((p) => ({ ...p, modalidad_alquiler: "tradicional" as ModalidadAlquiler }))}
+              onClick={() => cambiarModalidad("tradicional")}
             />
             <ModeloChip
               active={datos.modalidad_alquiler === "habitaciones"}
               label="Alquiler por habitaciones"
-              onClick={() => setDatos((p) => ({ ...p, modalidad_alquiler: "habitaciones" as ModalidadAlquiler }))}
+              onClick={() => cambiarModalidad("habitaciones")}
             />
           </div>
         </div>

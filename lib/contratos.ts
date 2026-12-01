@@ -409,7 +409,19 @@ export async function firmarContrato(
     .select("*")
     .single();
   if (error || !data) throw new Error(error?.message || "No se pudo firmar");
-  return row(data);
+  const firmado = row(data);
+
+  // Al cerrarse un contrato de gestión, la comisión pactada (10% tradicional /
+  // 15% habitaciones, + IVA) pasa a la ficha del cliente para que las
+  // mensualidades y sus facturas se calculen con ella. "manual" no se toca.
+  if (ambasFirmadas && esGestion(firmado) && firmado.cliente_id && firmado.datos.modelo_comision !== "manual") {
+    await admin
+      .from("clientes")
+      .update({ comision_pct_alquiler: firmado.datos.comision_pct, updated_at: new Date().toISOString() })
+      .eq("id", firmado.cliente_id)
+      .then(({ error: e }) => { if (e) console.warn("[contratos/comision]", e.message); });
+  }
+  return firmado;
 }
 
 // ---------------------------------------------------------------

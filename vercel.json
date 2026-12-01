@@ -23,6 +23,14 @@
     {
       "path": "/api/cron/cleanup-tiktok-videos",
       "schedule": "0 2 * * *"
+    },
+    {
+      "path": "/api/cron/cleanup-facturas",
+      "schedule": "0 3 2 1 *"
+    },
+    {
+      "path": "/api/cron/generar-facturas-borrador",
+      "schedule": "0 8 5-7 * *"
     }
   ]
 }

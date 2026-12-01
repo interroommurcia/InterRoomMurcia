@@ -126,7 +126,7 @@ export default function ChatWidget() {
     }
   }
 
-  if (pathname?.startsWith("/admin")) return null;
+  if (pathname?.startsWith("/admin") || pathname?.startsWith("/propietario")) return null;
 
   return (
     <div className="chat-widget">
