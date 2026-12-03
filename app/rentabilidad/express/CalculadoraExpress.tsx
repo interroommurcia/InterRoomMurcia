@@ -222,6 +222,10 @@ export default function CalculadoraExpress() {
               <div className={styles.repHeadR}>
                 <div className={styles.repDoc}>Informe de rentabilidad</div>
                 <div className={styles.repDate}>{new Date().toLocaleDateString("es-ES", { day: "numeric", month: "long", year: "numeric" })}</div>
+                <div className={styles.repHeadContacto}>
+                  <b>613 096 518</b>
+                  <span>interroommurcia@gmail.com</span>
+                </div>
               </div>
             </header>
 

@@ -24,6 +24,8 @@ const s = StyleSheet.create({
   tag: { fontSize: 8, color: "#bdbdbd", marginTop: 5 },
   doc: { fontSize: 8, letterSpacing: 1.5, color: ORANGE, fontFamily: "Helvetica-Bold", textAlign: "right" },
   date: { fontSize: 9, color: "#d4d4d4", marginTop: 3, textAlign: "right" },
+  headTel: { fontSize: 9, color: ORANGE, fontFamily: "Helvetica-Bold", marginTop: 7, textAlign: "right" },
+  headMail: { fontSize: 8.5, color: "#e5e5e5", marginTop: 2, textAlign: "right" },
 
   body: { paddingHorizontal: 36, paddingTop: 16, flexGrow: 1 },
   title: { fontSize: 17, fontFamily: "Helvetica-Bold", marginBottom: 10 },
@@ -74,7 +76,7 @@ const s = StyleSheet.create({
   ctaS: { fontSize: 8.5, color: "#e5e5e5", marginTop: 5 },
   ctaSAlt: { color: INK_SOFT },
 
-  foot: { marginHorizontal: 36, borderTopWidth: 1, borderTopColor: LINE, paddingVertical: 7, textAlign: "center", fontSize: 8, color: INK_SOFT },
+  foot: { marginHorizontal: 36, marginBottom: 24, borderTopWidth: 1, borderTopColor: LINE, paddingTop: 7, textAlign: "center", fontSize: 8, color: INK_SOFT },
   footTel: { fontSize: 9, color: INK, marginTop: 3 },
   footTelN: { fontFamily: "Helvetica-Bold", color: ORANGE_DARK },
 });
@@ -114,6 +116,8 @@ function InformeDoc({ c, fecha }: { c: ResultadoRentabilidad; fecha: string }) {
           <View>
             <Text style={s.doc}>INFORME DE RENTABILIDAD</Text>
             <Text style={s.date}>{fecha}</Text>
+            <Text style={s.headTel}>613 096 518</Text>
+            <Text style={s.headMail}>interroommurcia@gmail.com</Text>
           </View>
         </View>
 
