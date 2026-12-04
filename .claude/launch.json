@@ -7,6 +7,12 @@
       "runtimeArgs": ["run", "dev"],
       "port": 3000,
       "autoPort": true
+    },
+    {
+      "name": "frames-tmp",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["C:/Users/34659/AppData/Local/Temp/claude/c9b9c7d413814911/68204c01-328a-406c-9255-40ec75a17248/scratchpad/server.js"],
+      "port": 4321
     }
   ]
 }

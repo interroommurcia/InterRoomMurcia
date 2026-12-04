@@ -33,6 +33,7 @@ const PREFIJOS_RESTRINGIDOS: { prefix: string; roles: string[] }[] = [
   { prefix: "/api/admin/blog-stats", roles: ["admin", "direccion"] },
   // Analytics: dirección también, pero NO las grabaciones de pantalla
   { prefix: "/admin/analytics", roles: ["admin", "direccion"] },
+  { prefix: "/admin/oficina", roles: ["admin", "direccion"] },
   { prefix: "/api/admin/analytics", roles: ["admin", "direccion"] },
   { prefix: "/api/admin/posthog/recordings", roles: ["admin"] },
   // Solo admin

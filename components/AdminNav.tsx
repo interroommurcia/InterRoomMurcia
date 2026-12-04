@@ -31,6 +31,7 @@ const SECTIONS: NavSection[] = [
       { href: "/admin", label: "Home", roles: TODOS },
       { href: "/admin/propiedades", label: "Propiedades", roles: TODOS },
       { href: "/admin/mesa-trabajo", label: "Mesa de trabajo", roles: TODOS },
+      { href: "/admin/oficina", label: "Oficina virtual", roles: GESTION },
     ],
   },
   {
