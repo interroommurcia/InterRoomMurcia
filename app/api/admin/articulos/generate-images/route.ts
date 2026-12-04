@@ -12,8 +12,8 @@ const STYLE_SUFFIX =
 // como respaldo. Se puede forzar otro con GEMINI_IMAGE_MODEL en Vercel.
 const MODELOS_GEMINI = [process.env.GEMINI_IMAGE_MODEL || "gemini-3.1-flash-lite-image", "gemini-2.5-flash-image"];
 const REINTENTOS_GEMINI = 2;
-const DELAY_ENTRE_IMAGENES_MS = 1500;
-const PRESUPUESTO_MS = 105_000; // maxDuration 120 s: no empezar imágenes nuevas pasado esto
+const DELAY_ENTRE_IMAGENES_MS = process.env.IMAGENES_PROVEEDOR === "together" ? 11_000 : 1500;
+const PRESUPUESTO_MS = 95_000; // maxDuration 120 s: no empezar imágenes nuevas pasado esto
 
 function delay(ms: number) {
   return new Promise((r) => setTimeout(r, ms));
@@ -66,6 +66,45 @@ async function generateImageGemini(prompt: string): Promise<Resultado> {
   return { buffer: null, error: ultimoError };
 }
 
+// Together AI: FLUX.1 [schnell] Free (endpoint gratuito, usa TOGETHER_API_KEY).
+async function generateImageTogether(prompt: string): Promise<Resultado> {
+  const apiKey = process.env.TOGETHER_API_KEY;
+  if (!apiKey) return { buffer: null, error: "TOGETHER_API_KEY no configurada" };
+  let ultimo = "";
+  for (let intento = 0; intento < 3; intento++) {
+    if (intento > 0) await delay(12_000); // el endpoint gratuito limita peticiones por minuto
+    try {
+      const res = await fetch("https://api.together.xyz/v1/images/generations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+        body: JSON.stringify({
+          model: "black-forest-labs/FLUX.1-schnell-Free",
+          prompt: `${prompt}. ${STYLE_SUFFIX}`.slice(0, 1400),
+          width: 1024,
+          height: 576,
+          steps: 4,
+          n: 1,
+          response_format: "b64_json",
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.text().catch(() => "");
+        console.error("[together-image]", res.status, err.slice(0, 300));
+        ultimo = `Together ${res.status}`;
+        if (res.status === 429 || res.status >= 500) continue;
+        break; // 400/401/402/403: reintentar no sirve
+      }
+      const data = await res.json();
+      const b64 = data?.data?.[0]?.b64_json;
+      if (!b64) { ultimo = "Together: sin imagen en la respuesta"; continue; }
+      return { buffer: Buffer.from(b64, "base64") };
+    } catch (err) {
+      ultimo = `Together: ${err instanceof Error ? err.message : "error de red"}`;
+    }
+  }
+  return { buffer: null, error: ultimo };
+}
+
 async function generateImagePollinations(prompt: string): Promise<{ buffer: Buffer | null; error?: string }> {
   const shortStyle = "ultra-realistic photo, Murcia Spain, 16:9, golden-hour light, no text, no watermarks, no people";
   const cleaned = prompt.replace(/\s+/g, " ").trim().slice(0, 380);
@@ -101,17 +140,20 @@ async function generateImagePollinations(prompt: string): Promise<{ buffer: Buff
 // Gemini primero (con reintentos y modelo de respaldo). Pollinations solo si
 // Gemini agota todo, y se avisa con `fallback: true` para que se vea en el panel.
 async function generateImage(prompt: string): Promise<{ buffer: Buffer | null; error?: string; fallback?: boolean }> {
-  // IMAGENES_PROVEEDOR=pollinations en Vercel: no llama a Gemini (cero coste).
-  if (process.env.IMAGENES_PROVEEDOR === "pollinations") {
+  // IMAGENES_PROVEEDOR en Vercel: "pollinations" (gratis), "together" (FLUX
+  // gratis, con Pollinations de respaldo) o vacío (Gemini, de pago).
+  const proveedor = process.env.IMAGENES_PROVEEDOR;
+  if (proveedor === "pollinations") {
     const poll = await generateImagePollinations(prompt);
     return poll.buffer ? { buffer: poll.buffer } : { buffer: null, error: poll.error };
   }
-  const gemini = await generateImageGemini(prompt);
-  if (gemini.buffer) return gemini;
-  console.log(`[generate-image] Gemini falló (${gemini.error}), fallback a Pollinations`);
+  const principal = proveedor === "together" ? await generateImageTogether(prompt) : await generateImageGemini(prompt);
+  if (principal.buffer) return principal;
+  const nombre = proveedor === "together" ? "Together" : "Gemini";
+  console.log(`[generate-image] ${nombre} falló (${principal.error}), fallback a Pollinations`);
   const poll = await generateImagePollinations(prompt);
   if (poll.buffer) return { buffer: poll.buffer, fallback: true };
-  return { buffer: null, error: `Gemini: ${gemini.error} | Pollinations: ${poll.error}` };
+  return { buffer: null, error: `${nombre}: ${principal.error} | Pollinations: ${poll.error}` };
 }
 
 // Cualquier formato de entrada → WebP 16:9. Grande (1280x720) y miniatura (480x270).
