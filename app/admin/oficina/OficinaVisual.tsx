@@ -67,7 +67,6 @@ const PUESTOS: Record<string, { mesa: [number, number]; yo: [number, number]; pe
   "Guionista TikTok": { mesa: [20.5, 3.2], yo: [21.1, 4.7], pelo: "#ec4899" },
   Ilustrador: { mesa: [16.5, 6], yo: [17.1, 7.5], pelo: "#a855f7" },
   Montador: { mesa: [20.5, 6], yo: [21.1, 7.5], pelo: "#f43f5e" },
-  "redactor-articulos": { mesa: [18.5, 8.4], yo: [19.1, 9.9], pelo: "#14b8a6" },
   "Descriptor de fotos": { mesa: [1.2, 8], yo: [1.8, 9.5], pelo: "#8b5cf6" },
   "Descriptor de ficha": { mesa: [4.8, 8], yo: [5.4, 9.5], pelo: "#f59e0b" },
   "Lector de documentos": { mesa: [10.4, 8], yo: [11, 9.5], pelo: "#38bdf8" },

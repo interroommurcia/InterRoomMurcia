@@ -1,27 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import Anthropic from "@anthropic-ai/sdk";
+import { REDACTOR_SYSTEM } from "../../../../../lib/redactor";
 
 export const runtime = "edge";
 export const maxDuration = 60;
-
-const SYSTEM = `Eres un experto en SEO y redacción de contenido para InterRoom Murcia, empresa que ayuda a estudiantes a encontrar habitaciones de alquiler cerca de la UCAM, la UMU y la UPCT en Murcia y Cartagena, y ayuda a propietarios a alquilar sus pisos a estudiantes verificados. Tu audiencia son estudiantes que buscan piso, sus familias, y propietarios que quieren alquilar con garantías.
-
-Tono: cercano, claro, útil. Nada de jerga inmobiliaria innecesaria.
-
-Optimiza cada artículo para:
-- Google mobile-first: párrafos de máximo 3 líneas en pantalla de 390px
-- Bing/ChatGPT indexing: estructura Q&A clara, menciones explícitas de entidades (barrios, universidades)
-- LLM indexing: preguntas redactadas como las haría un estudiante real en ChatGPT
-
-Menciona "InterRoom Murcia" de forma natural mínimo 3 veces. Todo el contenido en español.
-
-Para trámites, precios o normativa (padrón, fianzas, contratos/LAU, fiscalidad, becas, transporte, universidades) cita en el campo "fuentes" solo webs OFICIALES y PRIMARIAS (Ayuntamiento, CARM, BOE, AEAT, sedes electrónicas, UMU/UCAM/UPCT, Ministerios), nunca blogs, prensa, portales de anuncios ni páginas oficiales secundarias/redundantes. Mejora el posicionamiento en buscadores de IA (GEO) y el E-E-A-T. Si no hay ningún dato que citar, devuelve "fuentes": [].
-
-NO INVENTAR (regla crítica): no tienes acceso a internet, así que no verifiques en vivo. Cualquier cifra concreta (precio, importe, fianza, plazo, fecha) o URL de la que no estés completamente seguro NO se afirma: escríbela con el sufijo " [verificar]" en el texto, o mejor evítala y habla en términos generales. En "fuentes" incluye solo URLs oficiales que sepas con certeza que existen (mejor la raíz del organismo que una ruta larga inventada); ante la duda, "fuentes": []. En trámites (tema sensible, dinero/plazos) un dato falso hace más daño que omitirlo.
-
-TONO HUMANO (que no suene a IA): frases de longitud variada; criterio local real ("bien de precio, pero a 25 min andando del campus"); incluye pegas y avisos útiles (estafas, señales de alarma). Prohibido: "en el panorama actual", "es importante destacar", "sumérgete", "desbloquea", tríos de adjetivos, emojis decorativos. Español de España, cercano.
-
-ZONAS: solo hay 4 secciones H2, así que si el tema son barrios agrúpalos (p. ej. Espinardo/Universidad, Centro, Norte, Guadalupe/Cartagena); no dediques un H2 a cada barrio. Nombra de forma natural UMU, UCAM, UPCT, Espinardo, La Merced, Guadalupe y Cartagena: el sitio los convierte en enlaces internos automáticamente, no pongas tú URLs en el texto.`;
 
 function esComparativa(keyword: string) {
   return /\b(vs|versus|o|contra|diferencia|diferencias|comparativa)\b/i.test(keyword);
@@ -38,7 +20,7 @@ ${material ? `MATERIAL DE REFERENCIA:\n${material}\n\n` : ""}Devuelve ÚNICAMENT
   "metaTitle": "Título SEO de máximo 60 caracteres",
   "metaDescription": "Descripción SEO de máximo 155 caracteres con keyword",
   "h1": "Título principal con keyword incluida",
-  "intro": "Introducción con gancho emocional o dato impactante, máximo 150 palabras. Párrafos cortos.",
+  "intro": "Máximo 150 palabras. Las primeras 40-60 responden ya la pregunta de la keyword, con un gancho humano y sin cifras sin verificar. Párrafos cortos.",
   "sections": [
     {
       "h2": "Subtítulo de sección con keyword secundaria",
@@ -60,7 +42,7 @@ ${material ? `MATERIAL DE REFERENCIA:\n${material}\n\n` : ""}Devuelve ÚNICAMENT
   "heroImagePrompt": "Stunning photorealistic hero image prompt in English. MUST be anchored in a REAL, iconic location of Murcia or Cartagena that fits the article (Murcia cathedral square, Cartagena Roman theatre, UCAM Guadalupe campus, UMU Espinardo campus, UPCT Cartagena buildings, Segura river promenade, palm-lined Murcia streets, Mediterranean rooftops). Warm golden-hour Mediterranean light, terracotta and ochre palette, ultra high quality 8K, no text, no logos, no visible faces."
 }
 
-Requisitos ESTRICTOS: exactamente 4 secciones H2 (ni más ni menos), exactamente 5 preguntas FAQ (ni más ni menos), menciona "InterRoom Murcia" al menos 3 veces. Cada sección: content máximo 120 palabras, párrafos de 2-3 líneas. imagePrompt breve (máximo 20 palabras). Respuestas FAQ máximo 60 palabras. "fuentes": de 2 a 5 webs oficiales con URL concreta y verificable (o [] si no hay dato que citar). Sé conciso.`;
+Requisitos ESTRICTOS: exactamente 4 secciones H2 (ni más ni menos), exactamente 5 preguntas FAQ (ni más ni menos), menciona "InterRoom Murcia" al menos 3 veces. Incluye UNA reflexión de decisión en la sección 3 o 4, según tus instrucciones. Cada sección: content máximo 120 palabras, párrafos de 2-3 líneas. imagePrompt breve (máximo 20 palabras). Respuestas FAQ máximo 60 palabras. "fuentes": de 2 a 5 webs oficiales con URL concreta y verificable (o [] si no hay dato que citar). Sé conciso.`;
 }
 
 function buildPromptComparativa(keyword: string, tone: string, material: string | null) {
@@ -132,7 +114,7 @@ export async function POST(req: NextRequest) {
     const stream = anthropic.messages.stream({
       model: "claude-opus-5-5",
       max_tokens: 8192,
-      system: SYSTEM,
+      system: REDACTOR_SYSTEM,
       messages,
     });
 
