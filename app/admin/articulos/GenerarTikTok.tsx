@@ -12,13 +12,17 @@ export type TikTokArticle = {
   intro: string;
   keyword: string | null;
   hero_image: string | null;
-  sections: { h2: string; image?: string | null }[];
+  sections: { h2: string; content?: string; highlight?: string | null; image?: string | null }[];
+  faq?: { question: string; answer: string }[];
+  cta?: string;
+  fuentes?: { label: string; url: string }[];
 };
 
-type RawSlide = { text: string; broll: string };
-type Script = { slides: RawSlide[]; caption: string; hashtags: string[] };
+type RawSlide = { text: string; broll: string; foto?: number };
+type Script = { slides: RawSlide[]; caption: string; hashtags: string[]; avisos?: string[] };
 // idx: índice del clip elegido en `candidates`; -1 = usar foto del artículo.
-type EditSlide = { text: string; broll: string; candidates: string[]; idx: number };
+// foto: 0 = portada, 1..4 = foto de esa sección (la que mejor encaja con el gancho).
+type EditSlide = { text: string; broll: string; foto: number; candidates: string[]; idx: number };
 
 const proxy = (url: string) => `/api/admin/articulos/broll?url=${encodeURIComponent(url)}`;
 
@@ -164,6 +168,12 @@ export function GenerarTikTok({ article, onClose }: { article: TikTokArticle; on
   const [escala, setEscala] = useState(1); // tamaño de letra del gancho
   const [animar, setAnimar] = useState(true); // la letra aparece en cada cambio
   const [lang, setLang] = useState<"auto" | "es" | "en">("auto"); // idioma del guion
+  const [tipo, setTipo] = useState<"trafico" | "afiliado">("trafico"); // tipo de artículo
+  const [avisos, setAvisos] = useState<string[]>([]);
+  // Fotos del artículo alineadas con `foto`: [portada, sección 1, 2, 3, 4].
+  const fotosPool: (string | null)[] = [article.hero_image, ...article.sections.map((s) => s.image ?? null)];
+  const hayFotos = fotosPool.some(Boolean);
+  const fotoUrl = (foto: number) => fotosPool[foto] || fotosPool.find(Boolean) || null;
   const [loadingScript, setLoadingScript] = useState(false);
   const [buscandoClips, setBuscandoClips] = useState(false);
   const [generando, setGenerando] = useState(false);
@@ -190,22 +200,29 @@ export function GenerarTikTok({ article, onClose }: { article: TikTokArticle; on
           h1: article.h1,
           intro: article.intro,
           keyword: article.keyword,
-          h2s: article.sections.map((s) => s.h2),
+          sections: article.sections.map((s) => ({ h2: s.h2, content: s.content ?? "", highlight: s.highlight ?? null })),
+          faq: article.faq ?? [],
+          cta: article.cta ?? "",
+          fuentes: article.fuentes ?? [],
           url,
           lang,
+          tipo,
         }),
       });
       const data: Script = await res.json();
       if (!res.ok) throw new Error((data as { error?: string }).error || "Error generando guion");
       setCaption(data.caption ?? "");
       setHashtags(data.hashtags ?? []);
-      const base: EditSlide[] = data.slides.map((s) => ({ text: s.text, broll: s.broll, candidates: [], idx: 0 }));
+      setAvisos(data.avisos ?? []);
+      const base: EditSlide[] = data.slides.map((s) => ({ text: s.text, broll: s.broll, foto: s.foto ?? 0, candidates: [], idx: -1 }));
       setSlides(base);
       // Buscar clips candidatos de cada diapositiva.
       setBuscandoClips(true);
       const cands = await Promise.all(base.map((s) => buscarCandidatos(s.broll)));
       setSlides((prev) =>
-        (prev ?? base).map((s, i) => ({ ...s, candidates: cands[i], idx: cands[i].length ? 0 : -1 }))
+        // Por defecto, la foto del artículo (Murcia, estilo coherente, sin problemas de licencia);
+        // el clip de Pixabay queda como opción. Sin fotos, se usa el primer clip.
+        (prev ?? base).map((s, i) => ({ ...s, candidates: cands[i], idx: !hayFotos && cands[i].length ? 0 : -1 }))
       );
       setBuscandoClips(false);
     } catch (e) {
@@ -258,9 +275,14 @@ export function GenerarTikTok({ article, onClose }: { article: TikTokArticle; on
         ffmpegRef.current = ffmpeg;
       }
 
-      // Pool de fotos del artículo para los fallbacks.
-      const imgUrls = [article.hero_image, ...article.sections.map((s) => s.image)].filter(Boolean) as string[];
-      const bitmaps = (await Promise.all(imgUrls.map(cargarBitmap))).filter(Boolean) as ImageBitmap[];
+      // Fotos del artículo: cada diapositiva usa la de su sección (o la portada).
+      const imgUrls = Array.from(new Set(fotosPool.filter(Boolean) as string[]));
+      const cargadas = await Promise.all(imgUrls.map(cargarBitmap));
+      const bitmapPorUrl = new Map<string, ImageBitmap>();
+      imgUrls.forEach((u, k) => {
+        if (cargadas[k]) bitmapPorUrl.set(u, cargadas[k]!);
+      });
+      const bitmaps = Array.from(bitmapPorUrl.values());
 
       // Descargar el clip elegido de cada diapositiva (el que usa foto -> null).
       setFase("Descargando vídeos de fondo…");
@@ -293,7 +315,8 @@ export function GenerarTikTok({ article, onClose }: { article: TikTokArticle; on
           ]);
         } else {
           // Fondo = foto del artículo (o degradado) como imagen fija.
-          const bmp = bitmaps.length ? bitmaps[i % bitmaps.length] : null;
+          const u = fotoUrl(slides[i].foto);
+          const bmp = (u && bitmapPorUrl.get(u)) || (bitmaps.length ? bitmaps[i % bitmaps.length] : null);
           await ffmpeg.writeFile(`bg${i}.png`, await pintarFondo(bmp));
           await ffmpeg.exec([
             "-loop", "1", "-t", dur, "-i", `bg${i}.png`,
@@ -388,6 +411,13 @@ export function GenerarTikTok({ article, onClose }: { article: TikTokArticle; on
           <h3 style={{ margin: "0 0 4px", fontSize: 18 }}>🎵 TikTok del artículo</h3>
           <p style={{ margin: "0 0 10px", fontSize: 13, color: "#6b7280" }}>{article.h1}</p>
           <label style={{ fontSize: 12, color: "#6b7280", fontWeight: 500, display: "inline-flex", alignItems: "center", gap: 6, marginBottom: 14 }}>
+            Tipo de artículo
+            <select value={tipo} onChange={(e) => setTipo(e.target.value as "trafico" | "afiliado")} style={{ padding: 6, borderRadius: 6, border: "1px solid #d1d5db", fontSize: 13, background: "#fff" }}>
+              <option value="trafico">Tráfico (guía útil)</option>
+              <option value="afiliado">Afiliado (recomendación)</option>
+            </select>
+          </label>
+          <label style={{ fontSize: 12, color: "#6b7280", fontWeight: 500, display: "inline-flex", alignItems: "center", gap: 6, marginBottom: 14, marginLeft: 12 }}>
             Idioma del guion
             <select value={lang} onChange={(e) => setLang(e.target.value as "auto" | "es" | "en")} style={{ padding: 6, borderRadius: 6, border: "1px solid #d1d5db", fontSize: 13, background: "#fff" }}>
               <option value="auto">Auto (según el artículo)</option>
@@ -404,8 +434,13 @@ export function GenerarTikTok({ article, onClose }: { article: TikTokArticle; on
             <>
               <div style={{ background: "#f9fafb", border: "1px solid #e5e7eb", borderRadius: 10, padding: 14, marginBottom: 14 }}>
                 <div style={{ fontSize: 12, fontWeight: 600, color: "#6b7280", marginBottom: 8 }}>
-                  Diapositivas — edita la letra y elige el clip de fondo
+                  Diapositivas — edita la letra y elige foto del artículo o clip de fondo
                 </div>
+                {avisos.length > 0 && (
+                  <div style={{ background: "#fffbeb", border: "1px solid #fcd34d", borderRadius: 8, padding: "8px 10px", margin: "0 0 8px", fontSize: 12, color: "#92400e" }}>
+                    Revisa antes de publicar: {avisos.join("; ")}.
+                  </div>
+                )}
                 {slides.map((s, i) => {
                   const clip = s.idx >= 0 ? s.candidates[s.idx] : null;
                   return (
@@ -422,9 +457,14 @@ export function GenerarTikTok({ article, onClose }: { article: TikTokArticle; on
                             style={{ width: 90, height: 160, objectFit: "cover", borderRadius: 8, background: "#000", display: "block" }}
                           />
                         ) : (
-                          <div style={{ width: 90, height: 160, borderRadius: 8, background: "linear-gradient(135deg,#1f2937,#ea6a12)", display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontSize: 11, textAlign: "center", padding: 6 }}>
-                            Foto del artículo
-                          </div>
+                          fotoUrl(s.foto) ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img src={fotoUrl(s.foto)!} alt="" style={{ width: 90, height: 160, objectFit: "cover", borderRadius: 8, display: "block", background: "#000" }} />
+                          ) : (
+                            <div style={{ width: 90, height: 160, borderRadius: 8, background: "linear-gradient(135deg,#1f2937,#ea6a12)", display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontSize: 11, textAlign: "center", padding: 6 }}>
+                              Sin foto
+                            </div>
+                          )
                         )}
                       </div>
                       <div style={{ flex: 1, minWidth: 0 }}>

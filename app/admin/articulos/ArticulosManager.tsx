@@ -304,7 +304,15 @@ export default function ArticulosManager() {
       intro: data.intro ?? "",
       keyword: data.keyword ?? null,
       hero_image: data.hero_image ?? null,
-      sections: (data.sections ?? []).map((s: { h2: string; image?: string | null }) => ({ h2: s.h2, image: s.image ?? null })),
+      sections: (data.sections ?? []).map((s: { h2: string; content?: string; highlight?: string | null; image?: string | null }) => ({
+        h2: s.h2,
+        content: s.content ?? "",
+        highlight: s.highlight ?? null,
+        image: s.image ?? null,
+      })),
+      faq: data.faq ?? [],
+      cta: data.cta ?? "",
+      fuentes: data.fuentes ?? [],
     });
   }
 
@@ -421,7 +429,7 @@ export default function ArticulosManager() {
         return updated;
       });
       if (fallbacks?.length) {
-        setError(`Aviso: ${fallbacks.length} imagen(es) (${fallbacks.join(", ")}) salieron de Pollinations porque Gemini falló; el estilo puede no coincidir. Revísalas o vuelve a generar.`);
+        setError(`Aviso: ${fallbacks.length} imagen(es) (${fallbacks.join(", ")}) salieron de Pollinations porque el proveedor principal falló; el estilo puede no coincidir. Revísalas o vuelve a generar.`);
       } else if (imgErrors?.length) {
         setError("Algunas imágenes no se generaron: " + imgErrors.join("; "));
       }
