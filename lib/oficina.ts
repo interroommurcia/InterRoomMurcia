@@ -86,7 +86,7 @@ export const DEPARTAMENTOS: Departamento[] = [
   {
     nombre: "Marketing y contenido",
     emoji: "📣",
-    resumen: "Cuatro botones en el blog y un redactor aparte en Claude Code.",
+    resumen: "Cadena completa: texto, nota, arreglo, imágenes, guion y montaje del vídeo.",
     agentes: [
       {
         nombre: "Redactor",
@@ -145,6 +145,38 @@ export const DEPARTAMENTOS: Departamento[] = [
           "Copy del post que lleva al enlace de la bio",
           "Escribe como nativo en el idioma que le pidas",
         ],
+      },
+      {
+        nombre: "Ilustrador",
+        emoji: "🖼️",
+        puesto: "Imágenes del artículo",
+        modelo: "gemini-2.5-flash-image",
+        estado: "manual",
+        activacion: "Botón de generar imágenes dentro del artículo.",
+        enlace: "/admin/articulos",
+        codigo: "app/api/admin/articulos/generate-images/route.ts",
+        hace: [
+          "Crea la foto de portada y las de cada sección",
+          "Estilo fijo: Murcia, luz dorada, terracota, sin texto ni logos",
+          "Las sube solo a Supabase Storage",
+        ],
+        ojo: "El único que NO es de Anthropic: va por GEMINI_API_KEY. Espera 6 s entre imágenes para no chocar con el límite.",
+      },
+      {
+        nombre: "Montador",
+        emoji: "🎞️",
+        puesto: "Monta el vídeo del TikTok",
+        modelo: "sin IA · ffmpeg.wasm",
+        estado: "manual",
+        activacion: "Botón de TikTok, después del guion.",
+        enlace: "/admin/articulos",
+        codigo: "app/admin/articulos/GenerarTikTok.tsx",
+        hace: [
+          "Busca b-roll gratis en Pixabay para cada gancho",
+          "Pinta los textos y concatena el vídeo 9:16 en tu propio navegador",
+          "Lo sube a Supabase y te da un QR para pasarlo al móvil",
+        ],
+        ojo: "El vídeo sale MUDO y la publicación es manual. El bucket se vacía solo a los 7 días.",
       },
       {
         nombre: "redactor-articulos",

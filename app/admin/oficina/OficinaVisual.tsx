@@ -61,11 +61,13 @@ const SALAS: Sala[] = [
 const PUESTOS: Record<string, { mesa: [number, number]; yo: [number, number]; pelo: string }> = {
   Roomi: { mesa: [2.4, 2], yo: [3, 3.5], pelo: "#f97316" },
   Gladis: { mesa: [10.4, 2], yo: [11, 3.5], pelo: "#7c3aed" },
-  Redactor: { mesa: [16.6, 0.6], yo: [17.2, 2.1], pelo: "#0ea5e9" },
-  Auditor: { mesa: [20.6, 0.6], yo: [21.2, 2.1], pelo: "#eab308" },
-  Corrector: { mesa: [16.6, 4], yo: [17.2, 5.5], pelo: "#ef4444" },
-  "Guionista TikTok": { mesa: [20.6, 4], yo: [21.2, 5.5], pelo: "#ec4899" },
-  "redactor-articulos": { mesa: [18.6, 7.4], yo: [19.2, 8.9], pelo: "#14b8a6" },
+  Redactor: { mesa: [16.5, 0.4], yo: [17.1, 1.9], pelo: "#0ea5e9" },
+  Auditor: { mesa: [20.5, 0.4], yo: [21.1, 1.9], pelo: "#eab308" },
+  Corrector: { mesa: [16.5, 3.2], yo: [17.1, 4.7], pelo: "#ef4444" },
+  "Guionista TikTok": { mesa: [20.5, 3.2], yo: [21.1, 4.7], pelo: "#ec4899" },
+  Ilustrador: { mesa: [16.5, 6], yo: [17.1, 7.5], pelo: "#a855f7" },
+  Montador: { mesa: [20.5, 6], yo: [21.1, 7.5], pelo: "#f43f5e" },
+  "redactor-articulos": { mesa: [18.5, 8.4], yo: [19.1, 9.9], pelo: "#14b8a6" },
   "Descriptor de fotos": { mesa: [1.2, 8], yo: [1.8, 9.5], pelo: "#8b5cf6" },
   "Descriptor de ficha": { mesa: [4.8, 8], yo: [5.4, 9.5], pelo: "#f59e0b" },
   "Lector de documentos": { mesa: [10.4, 8], yo: [11, 9.5], pelo: "#38bdf8" },
@@ -91,6 +93,15 @@ type Seleccion =
   | { tipo: "vacantes" }
   | { tipo: "humano" }
   | null;
+
+/** oscurece un hex (#rrggbb) multiplicando sus canales */
+function oscuro(hex: string, f: number) {
+  const n = parseInt(hex.slice(1), 16);
+  const r = Math.round(((n >> 16) & 255) * f);
+  const g = Math.round(((n >> 8) & 255) * f);
+  const b = Math.round((n & 255) * f);
+  return `rgb(${r},${g},${b})`;
+}
 
 function modeloCorto(m: string) {
   return m.replace(/^claude-/, "");
@@ -141,6 +152,7 @@ function Muneco({
   nombre,
   estado,
   sel,
+  traje = true,
 }: {
   gx: number;
   gy: number;
@@ -149,6 +161,7 @@ function Muneco({
   nombre: string;
   estado: Estado;
   sel: boolean;
+  traje?: boolean;
 }) {
   const [x, y] = px(gx, gy);
   const ancho = Math.max(nombre.length * 6.1 + 26, 64);
@@ -159,8 +172,19 @@ function Muneco({
       <rect x={-7} y={-13} width={6} height={13} rx={2} fill="#2f3b52" />
       <rect x={1} y={-13} width={6} height={13} rx={2} fill="#2f3b52" />
       {/* cuerpo */}
-      <path d="M-10,-13 q0,-18 10,-18 q10,0 10,18 z" fill={pelo} />
-      <path d="M-10,-13 q0,-18 10,-18 q10,0 10,18 z" fill="rgba(0,0,0,0.18)" clipPath="url(#of-media)" />
+      {traje ? (
+        <>
+          <path d="M-10,-13 q0,-18 10,-18 q10,0 10,18 z" fill={oscuro(pelo, 0.46)} />
+          <path d="M-4.2,-29.5 L4.2,-29.5 L0,-13.5 z" fill="#eef2f7" />
+          <path d="M-4.2,-29.5 L-0.8,-21 L-7,-17.5 z" fill={oscuro(pelo, 0.34)} />
+          <path d="M4.2,-29.5 L0.8,-21 L7,-17.5 z" fill={oscuro(pelo, 0.34)} />
+          <path d="M0,-28 L-1.9,-25.4 L0,-15 L1.9,-25.4 z" fill={pelo} />
+          <rect x={-3.4} y={-31.2} width={6.8} height={2.8} rx={1.2} fill="#f8fafc" />
+        </>
+      ) : (
+        <path d="M-10,-13 q0,-18 10,-18 q10,0 10,18 z" fill={pelo} />
+      )}
+      <path d="M-10,-13 q0,-18 10,-18 q10,0 10,18 z" fill="rgba(0,0,0,0.16)" clipPath="url(#of-media)" />
       {/* cuello y cabeza */}
       <rect x={-3} y={-34} width={6} height={5} fill="#e8b48c" />
       <circle cx={0} cy={-42} r={10} fill="#f3c9a3" />
@@ -372,6 +396,7 @@ export function OficinaVisual() {
           emoji="🧑‍💻"
           nombre="Tú"
           estado="manual"
+          traje={false}
           sel={sel?.tipo === "humano"}
         />
       </g>
@@ -515,8 +540,9 @@ export function OficinaVisual() {
               ))}
             </div>
             <p className="of-panel-foot">
-              Todo pasa por la misma <code>ANTHROPIC_API_KEY</code>. Haiku es el barato, Sonnet el
-              equilibrado, Opus el caro y el que mejor escribe.
+              Casi todos van por <code>ANTHROPIC_API_KEY</code> (Haiku barato, Sonnet equilibrado, Opus
+              el que mejor escribe). El Ilustrador tira de <code>GEMINI_API_KEY</code> y el Montador no
+              gasta IA: monta el vídeo en tu navegador.
             </p>
           </>
         )}
