@@ -1,5 +1,6 @@
-// Fuente unica de la URL publica del sitio. Hoy interroommurcia.com sirve un
-// WordPress distinto, asi que todo (metadataBase, sitemap, robots, canonical)
-// apunta a la URL real de Vercel hasta que se migre el dominio: entonces basta
-// con cambiar NEXT_PUBLIC_SITE_URL en Vercel, sin tocar código.
-export const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || "https://inter-room-murcia.vercel.app";
+// Fuente unica de la URL publica del sitio (metadataBase, sitemap, robots,
+// canonical). Host canonico: www.interroommurcia.com. El dominio sin www
+// redirige (308) a www, así que el sitemap NUNCA debe declarar el dominio sin
+// www: Google lo marca como "página con redirección". Para cambiarlo basta
+// NEXT_PUBLIC_SITE_URL en Vercel.
+export const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || "https://www.interroommurcia.com";

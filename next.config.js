@@ -34,7 +34,7 @@ const nextConfig = {
       {
         source: "/:path*",
         has: [{ type: "host", value: "inter-room-murcia.vercel.app" }],
-        destination: "https://interroommurcia.com/:path*",
+        destination: "https://www.interroommurcia.com/:path*",
         permanent: true,
       },
     ];
