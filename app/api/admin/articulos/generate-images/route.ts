@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import sharp from "sharp";
 import { getSupabaseAdmin } from "../../../../../lib/supabaseAdmin";
 
 export const maxDuration = 120;
@@ -6,40 +7,63 @@ export const maxDuration = 120;
 const STYLE_SUFFIX =
   "Style: ultra-realistic professional photography of the Region of Murcia (Spain), 16:9 landscape aspect ratio, 8K, warm Mediterranean golden-hour light, terracotta and ochre palette, palm trees and Levantine architecture when appropriate, no watermarks, no text overlays, no logos, no people";
 
-const DELAY_MS = 6000;
+// Modelo principal: Nano Banana 2 Lite (el más barato y rápido de Gemini).
+// gemini-2.5-flash-image está deprecado (se apaga el 15-03-2027) y queda solo
+// como respaldo. Se puede forzar otro con GEMINI_IMAGE_MODEL en Vercel.
+const MODELOS_GEMINI = [process.env.GEMINI_IMAGE_MODEL || "gemini-3.1-flash-lite-image", "gemini-2.5-flash-image"];
+const REINTENTOS_GEMINI = 2;
+const DELAY_ENTRE_IMAGENES_MS = 1500;
+const PRESUPUESTO_MS = 105_000; // maxDuration 120 s: no empezar imágenes nuevas pasado esto
+
 function delay(ms: number) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
-async function generateImageGemini(prompt: string): Promise<{ buffer: Buffer | null; error?: string; rateLimited?: boolean }> {
+type Resultado = { buffer: Buffer | null; error?: string; rateLimited?: boolean };
+
+async function llamarGemini(model: string, prompt: string, apiKey: string, conAspecto: boolean): Promise<Resultado & { status?: number }> {
+  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+    body: JSON.stringify({
+      contents: [{ parts: [{ text: `Generate a photorealistic image: ${prompt}. ${STYLE_SUFFIX}` }] }],
+      generationConfig: {
+        responseModalities: ["TEXT", "IMAGE"],
+        ...(conAspecto ? { imageConfig: { aspectRatio: "16:9" } } : {}),
+      },
+    }),
+  });
+
+  if (!res.ok) {
+    const err = await res.text().catch(() => "");
+    console.error(`[gemini-image] ${model}`, res.status, err.slice(0, 300));
+    return { buffer: null, error: `${model} ${res.status}`, rateLimited: res.status === 429, status: res.status };
+  }
+  const data = await res.json();
+  const parts = data?.candidates?.[0]?.content?.parts as Array<{ inlineData?: { data: string } }> | undefined;
+  const b64 = parts?.find((p) => p.inlineData?.data)?.inlineData?.data;
+  if (!b64) return { buffer: null, error: `${model}: sin imagen en la respuesta` };
+  return { buffer: Buffer.from(b64, "base64") };
+}
+
+async function generateImageGemini(prompt: string): Promise<Resultado> {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) return { buffer: null, error: "GEMINI_API_KEY no configurada" };
 
-  const styledPrompt = `${prompt}. ${STYLE_SUFFIX}`;
-
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent?key=${apiKey}`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: `Generate a photorealistic image: ${styledPrompt}` }] }],
-        generationConfig: { responseModalities: ["TEXT", "IMAGE"] },
-      }),
+  let ultimoError = "";
+  for (const model of MODELOS_GEMINI) {
+    for (let intento = 0; intento < REINTENTOS_GEMINI; intento++) {
+      if (intento > 0) await delay(4000);
+      let r = await llamarGemini(model, prompt, apiKey, true);
+      // Si el modelo rechaza imageConfig, repetir sin él (el prompt ya pide 16:9).
+      if (!r.buffer && r.status === 400) r = await llamarGemini(model, prompt, apiKey, false);
+      if (r.buffer) return r;
+      ultimoError = r.error || "error desconocido";
+      // 400/403/404: reintentar el mismo modelo no sirve; pasar al siguiente.
+      if (r.status && [400, 403, 404].includes(r.status)) break;
     }
-  );
-
-  if (!res.ok) {
-    const err = await res.text();
-    console.error("[gemini-imagen]", res.status, err);
-    return { buffer: null, error: `Gemini ${res.status}`, rateLimited: res.status === 429 };
   }
-  const data = await res.json();
-  const parts = data?.candidates?.[0]?.content?.parts;
-  const imgPart = parts?.find((p: { inlineData?: { data: string } }) => p.inlineData?.data);
-  const b64 = imgPart?.inlineData?.data;
-  if (!b64) return { buffer: null, error: "Sin imagen en respuesta Gemini" };
-  return { buffer: Buffer.from(b64, "base64") };
+  return { buffer: null, error: ultimoError };
 }
 
 async function generateImagePollinations(prompt: string): Promise<{ buffer: Buffer | null; error?: string }> {
@@ -54,16 +78,14 @@ async function generateImagePollinations(prompt: string): Promise<{ buffer: Buff
     try {
       const res = await fetch(url, { redirect: "follow" });
       if (res.status === 429 || res.status === 402 || res.status === 500 || res.status === 400) {
-        const bodyPreview = res.status === 400 ? await res.text().catch(() => "") : "";
-        console.warn(`[pollinations-imagen] intento ${attempt + 1}: status ${res.status} ${bodyPreview.slice(0, 200)}`);
+        console.warn(`[pollinations-imagen] intento ${attempt + 1}: status ${res.status}`);
         continue;
       }
       if (!res.ok) {
         console.error("[pollinations-imagen]", res.status);
         return { buffer: null, error: `Pollinations ${res.status}` };
       }
-      const arrayBuffer = await res.arrayBuffer();
-      const buffer = Buffer.from(arrayBuffer);
+      const buffer = Buffer.from(await res.arrayBuffer());
       if (buffer.length < 1000) {
         console.warn(`[pollinations-imagen] intento ${attempt + 1}: respuesta muy pequeña (${buffer.length}b)`);
         continue;
@@ -71,22 +93,35 @@ async function generateImagePollinations(prompt: string): Promise<{ buffer: Buff
       return { buffer };
     } catch (err) {
       console.warn(`[pollinations-imagen] intento ${attempt + 1}: ${err}`);
-      continue;
     }
   }
   return { buffer: null, error: "Pollinations falló tras 3 intentos" };
 }
 
-async function generateImage(prompt: string): Promise<{ buffer: Buffer | null; error?: string }> {
-  if (process.env.GEMINI_API_KEY) {
-    const gemini = await generateImageGemini(prompt);
-    if (gemini.buffer) return gemini;
-    console.log(`[generate-image] Gemini falló (${gemini.error}), fallback a Pollinations`);
+// Gemini primero (con reintentos y modelo de respaldo). Pollinations solo si
+// Gemini agota todo, y se avisa con `fallback: true` para que se vea en el panel.
+async function generateImage(prompt: string): Promise<{ buffer: Buffer | null; error?: string; fallback?: boolean }> {
+  // IMAGENES_PROVEEDOR=pollinations en Vercel: no llama a Gemini (cero coste).
+  if (process.env.IMAGENES_PROVEEDOR === "pollinations") {
     const poll = await generateImagePollinations(prompt);
-    if (poll.buffer) return poll;
-    return { buffer: null, error: `Gemini: ${gemini.error} | Pollinations: ${poll.error}` };
+    return poll.buffer ? { buffer: poll.buffer } : { buffer: null, error: poll.error };
   }
-  return generateImagePollinations(prompt);
+  const gemini = await generateImageGemini(prompt);
+  if (gemini.buffer) return gemini;
+  console.log(`[generate-image] Gemini falló (${gemini.error}), fallback a Pollinations`);
+  const poll = await generateImagePollinations(prompt);
+  if (poll.buffer) return { buffer: poll.buffer, fallback: true };
+  return { buffer: null, error: `Gemini: ${gemini.error} | Pollinations: ${poll.error}` };
+}
+
+// Cualquier formato de entrada → WebP 16:9. Grande (1280x720) y miniatura (480x270).
+async function optimizar(buffer: Buffer): Promise<{ grande: Buffer; mini: Buffer }> {
+  const base = sharp(buffer).rotate();
+  const [grande, mini] = await Promise.all([
+    base.clone().resize(1280, 720, { fit: "cover", position: "attention" }).webp({ quality: 78 }).toBuffer(),
+    base.clone().resize(480, 270, { fit: "cover", position: "attention" }).webp({ quality: 70 }).toBuffer(),
+  ]);
+  return { grande, mini };
 }
 
 async function uploadImage(buffer: Buffer, path: string): Promise<string | null> {
@@ -94,7 +129,7 @@ async function uploadImage(buffer: Buffer, path: string): Promise<string | null>
   await supabaseAdmin.storage.createBucket("blog-imagenes", { public: true }).catch(() => {});
   const { error } = await supabaseAdmin.storage
     .from("blog-imagenes")
-    .upload(path, buffer, { contentType: "image/jpeg", upsert: true });
+    .upload(path, buffer, { contentType: "image/webp", upsert: true, cacheControl: "31536000" });
   if (error) {
     console.error("[upload-image]", error.message);
     return null;
@@ -104,38 +139,57 @@ async function uploadImage(buffer: Buffer, path: string): Promise<string | null>
 }
 
 export async function POST(req: NextRequest) {
-
   const { slug, heroImagePrompt, sectionPrompts } = await req.json();
   if (!slug || !heroImagePrompt) {
     return NextResponse.json({ error: "slug y heroImagePrompt requeridos" }, { status: 400 });
   }
 
+  // sectionPrompts conserva la posición de cada sección (null = sin prompt),
+  // así la imagen s{i} siempre corresponde a la sección i.
+  const prompts = (Array.isArray(sectionPrompts) ? sectionPrompts : []) as Array<string | null>;
   const ts = Date.now();
   const jobs: Array<{ prompt: string; path: string; key: string }> = [
-    { prompt: heroImagePrompt, path: `${slug}/${ts}-hero.jpg`, key: "hero" },
-    ...((sectionPrompts as string[]) ?? []).slice(0, 3).map((p: string, i: number) => ({
-      prompt: p,
-      path: `${slug}/${ts}-s${i}.jpg`,
-      key: `s${i}`,
-    })),
+    { prompt: heroImagePrompt, path: `${slug}/${ts}-hero.webp`, key: "hero" },
   ];
+  prompts.slice(0, 4).forEach((p, i) => {
+    if (typeof p === "string" && p.trim()) jobs.push({ prompt: p, path: `${slug}/${ts}-s${i}.webp`, key: `s${i}` });
+  });
 
+  const inicio = Date.now();
   const errors: string[] = [];
+  const fallbacks: string[] = [];
   const images: Record<string, string | null> = {};
 
   for (const job of jobs) {
-    const { buffer, error } = await generateImage(job.prompt);
+    if (Date.now() - inicio > PRESUPUESTO_MS) {
+      errors.push(`${job.key}: sin tiempo, vuelve a pulsar «Generar imágenes»`);
+      images[job.key] = null;
+      continue;
+    }
+    const { buffer, error, fallback } = await generateImage(job.prompt);
     if (!buffer) {
       errors.push(`${job.key}: ${error || "generación falló"}`);
       images[job.key] = null;
     } else {
-      const url = await uploadImage(buffer, job.path);
-      if (!url) errors.push(`${job.key}: upload falló`);
-      images[job.key] = url;
+      try {
+        const { grande, mini } = await optimizar(buffer);
+        const url = await uploadImage(grande, job.path);
+        if (!url) errors.push(`${job.key}: upload falló`);
+        images[job.key] = url;
+        if (url && fallback) fallbacks.push(job.key);
+        if (job.key === "hero") images.heroThumb = await uploadImage(mini, job.path.replace("-hero.webp", "-hero-thumb.webp"));
+      } catch (e) {
+        errors.push(`${job.key}: no se pudo procesar la imagen (${e instanceof Error ? e.message : "error"})`);
+        images[job.key] = null;
+      }
     }
-    if (job !== jobs[jobs.length - 1]) await delay(DELAY_MS);
+    if (job !== jobs[jobs.length - 1]) await delay(DELAY_ENTRE_IMAGENES_MS);
   }
 
   if (errors.length) console.warn("[generate-images] errores:", errors);
-  return NextResponse.json({ images, errors: errors.length ? errors : undefined });
+  return NextResponse.json({
+    images,
+    errors: errors.length ? errors : undefined,
+    fallbacks: fallbacks.length ? fallbacks : undefined,
+  });
 }

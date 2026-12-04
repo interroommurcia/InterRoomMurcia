@@ -393,7 +393,7 @@ export default function ArticulosManager() {
     setLoadingImages(true);
     setError("");
     try {
-      const sectionPrompts = article.sections.map((s) => s.imagePrompt).filter(Boolean).slice(0, 3) as string[];
+      const sectionPrompts = article.sections.slice(0, 4).map((s) => s.imagePrompt || null);
       const res = await fetch("/api/admin/articulos/generate-images", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -404,7 +404,7 @@ export default function ArticulosManager() {
         setError("Error generando imágenes: " + (errData.error || res.statusText));
         return;
       }
-      const { images, errors: imgErrors } = await res.json();
+      const { images, errors: imgErrors, fallbacks } = await res.json();
       const generated = Object.values(images).filter(Boolean).length;
       if (generated === 0) {
         setError("No se pudieron generar las imágenes. " + (imgErrors?.join("; ") || "Revisa la GEMINI_API_KEY en Vercel."));
@@ -415,11 +415,16 @@ export default function ArticulosManager() {
         const updated = { ...prev };
         if (images.hero) {
           updated.heroImage = images.hero;
-          updated.heroImageThumb = images.hero;
+          updated.heroImageThumb = images.heroThumb || images.hero;
         }
         updated.sections = prev.sections.map((s, i) => (images[`s${i}`] ? { ...s, image: images[`s${i}`] } : s));
         return updated;
       });
+      if (fallbacks?.length) {
+        setError(`Aviso: ${fallbacks.length} imagen(es) (${fallbacks.join(", ")}) salieron de Pollinations porque Gemini falló; el estilo puede no coincidir. Revísalas o vuelve a generar.`);
+      } else if (imgErrors?.length) {
+        setError("Algunas imágenes no se generaron: " + imgErrors.join("; "));
+      }
     } catch (e: unknown) {
       setError("Error generando imágenes: " + (e instanceof Error ? e.message : "desconocido"));
     } finally {
