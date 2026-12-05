@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { SITE_URL } from "../../../lib/site";
 
 const SITE_HOST = SITE_URL.replace(/^https?:\/\//, "");
@@ -90,24 +90,27 @@ async function pintarOverlay(texto: string, idx: number, total: number, escala: 
   gt.addColorStop(1, "rgba(0,0,0,0)");
   x.fillStyle = gt;
   x.fillRect(0, 0, W, 320);
-  const gb = x.createLinearGradient(0, 560, 0, H);
+  const gb = x.createLinearGradient(0, 400, 0, H);
   gb.addColorStop(0, "rgba(0,0,0,0)");
   gb.addColorStop(1, "rgba(0,0,0,0.88)");
   x.fillStyle = gb;
-  x.fillRect(0, 560, W, H - 560);
+  x.fillRect(0, 400, W, H - 400);
 
   x.textBaseline = "top";
   x.font = "800 36px Inter, Arial, sans-serif";
   x.fillStyle = "#fff";
   x.shadowColor = "rgba(0,0,0,0.6)";
   x.shadowBlur = 8;
-  x.fillText("InterRoom Murcia", 36, 44);
+  // Zona segura de TikTok (720x1280): la interfaz tapa ~100px arriba, ~260px abajo
+  // (usuario, descripción, audio) y ~90px a la derecha (botones). Todo el texto
+  // queda dentro: marca bajo la barra superior, gancho y botón sobre y=960.
+  x.fillText("InterRoom Murcia", 36, 112);
 
   const fs = Math.round(66 * escala);
   x.font = `800 ${fs}px Inter, Arial, sans-serif`;
-  const lines = wrap(x, texto, W - 80);
+  const lines = wrap(x, texto, 560);
   const lh = Math.round(78 * escala);
-  let y = 1010 - lines.length * lh;
+  let y = 872 - lines.length * lh;
   x.shadowBlur = 14;
   for (const ln of lines) {
     x.fillStyle = "#fff";
@@ -119,7 +122,7 @@ async function pintarOverlay(texto: string, idx: number, total: number, escala: 
   const cta = idx === total - 1 ? `Léelo en ${SITE_HOST}` : SITE_HOST;
   x.font = "700 32px Inter, Arial, sans-serif";
   const tw = x.measureText(cta).width;
-  const px = 40, py = 1120, pw = tw + 40, ph = 54, r = 27;
+  const px = 40, py = 900, pw = tw + 40, ph = 54, r = 27;
   x.fillStyle = "#ea6a12";
   x.beginPath();
   x.moveTo(px + r, py);
@@ -136,8 +139,9 @@ async function pintarOverlay(texto: string, idx: number, total: number, escala: 
   return new Uint8Array(await blob.arrayBuffer());
 }
 
-async function pintarFondo(bmp: ImageBitmap | null): Promise<Uint8Array> {
-  const W = 720, H = 1280;
+async function pintarFondo(bmp: ImageBitmap | null, grande = false): Promise<Uint8Array> {
+  // Con zoom se pinta a 1080x1920 para que el movimiento salga suave (sin saltos de píxel).
+  const W = grande ? 1080 : 720, H = grande ? 1920 : 1280;
   const c = document.createElement("canvas");
   c.width = W;
   c.height = H;
@@ -170,6 +174,12 @@ export function GenerarTikTok({ article, onClose }: { article: TikTokArticle; on
   const [lang, setLang] = useState<"auto" | "es" | "en">("auto"); // idioma del guion
   const [tipo, setTipo] = useState<"trafico" | "afiliado">("trafico"); // tipo de artículo
   const [avisos, setAvisos] = useState<string[]>([]);
+  const [zoom, setZoom] = useState(true); // zoom lento (Ken Burns) en las fotos
+  const [notas, setNotas] = useState<string[]>([]); // incidencias del montaje
+  const [coverUrl, setCoverUrl] = useState("");
+  const [guardado, setGuardado] = useState<{ url: string; fecha: string | null } | null>(null);
+  const [guardando, setGuardando] = useState(false);
+  const segSigRef = useRef<Record<number, string>>({}); // diapositivas ya montadas (se reutilizan al rehacer)
   // Fotos del artículo alineadas con `foto`: [portada, sección 1, 2, 3, 4].
   const fotosPool: (string | null)[] = [article.hero_image, ...article.sections.map((s) => s.image ?? null)];
   const hayFotos = fotosPool.some(Boolean);
@@ -188,6 +198,16 @@ export function GenerarTikTok({ article, onClose }: { article: TikTokArticle; on
   const [qrBusy, setQrBusy] = useState(false);
   const ffmpegRef = useRef<unknown>(null);
   const progRef = useRef({ seg: 0, total: 1 });
+
+  // ¿Ya hay un vídeo guardado de este artículo?
+  useEffect(() => {
+    let vivo = true;
+    fetch(`/api/admin/articulos/tiktok-upload?slug=${encodeURIComponent(article.slug)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (vivo && d?.guardado) setGuardado({ url: d.publicUrl, fecha: d.fecha ?? null }); })
+      .catch(() => {});
+    return () => { vivo = false; };
+  }, [article.slug]);
 
   async function generarGuion() {
     setLoadingScript(true);
@@ -246,6 +266,13 @@ export function GenerarTikTok({ article, onClose }: { article: TikTokArticle; on
         : prev
     );
   }
+  function ponerTodas(modo: "foto" | "clip") {
+    setSlides((prev) =>
+      prev
+        ? prev.map((s) => (modo === "foto" ? { ...s, idx: -1 } : { ...s, idx: s.candidates.length ? Math.max(s.idx, 0) : -1 }))
+        : prev
+    );
+  }
   function usarFoto(i: number) {
     setSlides((prev) => (prev ? prev.map((s, j) => (j === i ? { ...s, idx: -1 } : s)) : prev));
   }
@@ -255,6 +282,8 @@ export function GenerarTikTok({ article, onClose }: { article: TikTokArticle; on
     setError("");
     setResultUrl("");
     setResultBlob(null);
+    setCoverUrl("");
+    setNotas([]);
     setGenerando(true);
     setPct(0);
     progRef.current = { seg: 0, total: slides.length + 1 };
@@ -268,13 +297,18 @@ export function GenerarTikTok({ article, onClose }: { article: TikTokArticle; on
           const { seg, total } = progRef.current;
           setPct(Math.min(99, Math.round(((seg + Math.min(1, progress)) / total) * 100)));
         });
-        await ffmpeg.load({
-          coreURL: await toBlobURL(`${CORE_BASE}/ffmpeg-core.js`, "text/javascript"),
-          wasmURL: await toBlobURL(`${CORE_BASE}/ffmpeg-core.wasm`, "application/wasm"),
-        });
+        try {
+          await ffmpeg.load({
+            coreURL: await toBlobURL(`${CORE_BASE}/ffmpeg-core.js`, "text/javascript"),
+            wasmURL: await toBlobURL(`${CORE_BASE}/ffmpeg-core.wasm`, "application/wasm"),
+          });
+        } catch {
+          throw new Error("No se pudo cargar el motor de vídeo (~30 MB). Revisa la conexión y vuelve a pulsar.");
+        }
         ffmpegRef.current = ffmpeg;
+        segSigRef.current = {};
       }
-
+      const ff = ffmpeg;
       // Fotos del artículo: cada diapositiva usa la de su sección (o la portada).
       const imgUrls = Array.from(new Set(fotosPool.filter(Boolean) as string[]));
       const cargadas = await Promise.all(imgUrls.map(cargarBitmap));
@@ -290,57 +324,133 @@ export function GenerarTikTok({ article, onClose }: { article: TikTokArticle; on
         slides.map((s) => (s.idx >= 0 && s.candidates[s.idx] ? proxyBytes(s.candidates[s.idx]) : Promise.resolve(null)))
       );
       const dur = String(segDur);
+      const frames = segDur * 30;
       const CROP = "scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280";
-      // Animación del texto: funde el bloque (alpha) y lo sube ~40px en 0.4s.
-      const ovChain = animar
-        ? "[1:v]format=yuva420p,fade=t=in:st=0:d=0.4:alpha=1[ov];[v][ov]overlay=0:'if(lt(t,0.4),40-100*t,0)'[o]"
-        : "[v][1:v]overlay=0:0[o]";
+      // Animación del texto: funde el bloque (alpha) y lo sube ~40px en 0.4s. La
+      // primera diapositiva sale sin animar para que su primer fotograma ya lleve
+      // el gancho (así sirve de portada en TikTok).
+      const ovChain = (i: number) =>
+        animar && i > 0
+          ? "[1:v]format=yuva420p,fade=t=in:st=0:d=0.4:alpha=1[ov];[v][ov]overlay=0:'if(lt(t,0.4),40-100*t,0)'[o]"
+          : "[v][1:v]overlay=0:0[o]";
       // Cola común de codificación de cada segmento.
       const salida = (i: number) =>
         ["-map", "[o]", "-an", "-t", dur, "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", `seg${i}.mp4`];
-
-      for (let i = 0; i < slides.length; i++) {
-        progRef.current.seg = i;
-        setFase(`Montando diapositiva ${i + 1} de ${slides.length}…`);
-        await ffmpeg.writeFile(`ov${i}.png`, await pintarOverlay(slides[i].text, i, slides.length, escala));
-
-        if (clips[i]) {
-          // Fondo = clip de vídeo recortado a 9:16.
-          await ffmpeg.writeFile(`clip${i}.mp4`, clips[i]!);
-          await ffmpeg.exec([
-            "-ss", "0", "-t", dur, "-i", `clip${i}.mp4`,
+      // exec NO lanza si ffmpeg falla: devuelve el código de salida.
+      const ejecutar = async (args: string[]) => {
+        const rc = await ff.exec(args);
+        if (rc !== 0) throw new Error(`ffmpeg ${rc}`);
+      };
+      const borrar = async (nombres: string[]) => {
+        for (const n of nombres) {
+          try { await ff.deleteFile(n); } catch { /* no existía */ }
+        }
+      };
+      const montarClip = async (i: number) => {
+        await ff.writeFile(`clip${i}.mp4`, clips[i]!);
+        await ejecutar([
+          "-ss", "0", "-t", dur, "-i", `clip${i}.mp4`,
+          "-loop", "1", "-i", `ov${i}.png`,
+          "-filter_complex", `[0:v]${CROP},setpts=PTS-STARTPTS,fps=30[v];${ovChain(i)}`,
+          ...salida(i),
+        ]);
+      };
+      const montarFoto = async (i: number, conZoom: boolean) => {
+        const u = fotoUrl(slides[i].foto);
+        const bmp = (u && bitmapPorUrl.get(u)) || (bitmaps.length ? bitmaps[i % bitmaps.length] : null);
+        await ff.writeFile(`bg${i}.png`, await pintarFondo(bmp, conZoom));
+        if (conZoom) {
+          // Zoom lento hacia dentro y hacia fuera, alternando para dar variedad.
+          const z = i % 2 === 0 ? `1+0.12*on/${frames}` : `1.12-0.12*on/${frames}`;
+          await ejecutar([
+            "-i", `bg${i}.png`,
             "-loop", "1", "-i", `ov${i}.png`,
-            "-filter_complex", `[0:v]${CROP},setpts=PTS-STARTPTS,fps=30[v];${ovChain}`,
+            "-filter_complex",
+            `[0:v]zoompan=z='${z}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${frames}:s=720x1280:fps=30[v];${ovChain(i)}`,
             ...salida(i),
           ]);
         } else {
-          // Fondo = foto del artículo (o degradado) como imagen fija.
-          const u = fotoUrl(slides[i].foto);
-          const bmp = (u && bitmapPorUrl.get(u)) || (bitmaps.length ? bitmaps[i % bitmaps.length] : null);
-          await ffmpeg.writeFile(`bg${i}.png`, await pintarFondo(bmp));
-          await ffmpeg.exec([
+          await ejecutar([
             "-loop", "1", "-t", dur, "-i", `bg${i}.png`,
             "-loop", "1", "-i", `ov${i}.png`,
-            "-filter_complex", `[0:v]${CROP},fps=30[v];${ovChain}`,
+            "-filter_complex", `[0:v]${CROP},fps=30[v];${ovChain(i)}`,
             ...salida(i),
           ]);
         }
-      }
+      };
 
+      const incidencias: string[] = [];
+      for (let i = 0; i < slides.length; i++) {
+        progRef.current.seg = i;
+        // Firma de la diapositiva: si no ha cambiado desde el último montaje, se reutiliza.
+        const quiereClip = slides[i].idx >= 0 && !!slides[i].candidates[slides[i].idx];
+        const sig = [
+          slides[i].text, quiereClip ? `c:${slides[i].candidates[slides[i].idx]}` : `p:${fotoUrl(slides[i].foto)}`,
+          dur, escala, animar, zoom, i === slides.length - 1, i === 0, i % 2,
+        ].join("|");
+        if (segSigRef.current[i] === sig) continue;
+        delete segSigRef.current[i];
+
+        setFase(`Montando diapositiva ${i + 1} de ${slides.length}…`);
+        try {
+          await ff.writeFile(`ov${i}.png`, await pintarOverlay(slides[i].text, i, slides.length, escala));
+          if (quiereClip && !clips[i]) incidencias.push(`Diapositiva ${i + 1}: no se pudo descargar el clip; se usó la foto`);
+          let hecho = false;
+          if (clips[i]) {
+            try { await montarClip(i); hecho = true; }
+            catch (e) {
+              console.error("[tiktok] clip", i, e);
+              incidencias.push(`Diapositiva ${i + 1}: el clip falló al montarse; se usó la foto`);
+            }
+          }
+          if (!hecho) {
+            try { await montarFoto(i, zoom); }
+            catch (e) {
+              if (!zoom) throw e;
+              console.error("[tiktok] zoom", i, e);
+              incidencias.push(`Diapositiva ${i + 1}: el zoom falló; sale sin movimiento`);
+              await montarFoto(i, false);
+            }
+          }
+          segSigRef.current[i] = sig;
+        } catch (e) {
+          console.error("[tiktok] diapositiva", i, e);
+          throw new Error(`Falló la diapositiva ${i + 1}. Pulsa de nuevo «Generar vídeo»: solo se rehacen las que faltan. Si vuelve a fallar, pon foto en esa diapositiva o acórtale el texto.`);
+        } finally {
+          // Libera memoria del navegador: lo que ya está en el segmento no hace falta.
+          await borrar([`ov${i}.png`, `bg${i}.png`, `clip${i}.mp4`]);
+        }
+      }
+      setNotas(incidencias);
       progRef.current.seg = slides.length;
       setFase("Uniendo el vídeo…");
       const list = slides.map((_, i) => `file 'seg${i}.mp4'`).join("\n") + "\n";
-      await ffmpeg.writeFile("list.txt", new TextEncoder().encode(list));
-      await ffmpeg.exec(["-f", "concat", "-safe", "0", "-i", "list.txt", "-c", "copy", "out.mp4"]);
+      await ff.writeFile("list.txt", new TextEncoder().encode(list));
+      await ejecutar(["-f", "concat", "-safe", "0", "-i", "list.txt", "-c", "copy", "out.mp4"]);
 
-      const data = (await ffmpeg.readFile("out.mp4")) as Uint8Array;
+      const data = (await ff.readFile("out.mp4")) as Uint8Array;
       const blob = new Blob([data as unknown as BlobPart], { type: "video/mp4" });
+      // Portada: un fotograma de la primera diapositiva (lleva ya el gancho escrito).
+      try {
+        await ejecutar(["-ss", "0.3", "-i", "out.mp4", "-frames:v", "1", "cover.png"]);
+        const cov = (await ff.readFile("cover.png")) as Uint8Array;
+        setCoverUrl(URL.createObjectURL(new Blob([cov as unknown as BlobPart], { type: "image/png" })));
+      } catch (e) {
+        console.error("[tiktok] portada", e);
+        setCoverUrl("");
+      }
+      await borrar(["out.mp4", "list.txt", "cover.png"]);
       setResultBlob(blob);
       setResultUrl(URL.createObjectURL(blob));
       setPct(100);
     } catch (e) {
       console.error("[tiktok]", e);
-      setError("No se pudo generar el vídeo. Prueba en el PC o con menos diapositivas.");
+      const msg = e instanceof Error ? e.message : "";
+      setError(
+        msg.startsWith("Falló la diapositiva") || msg.startsWith("No se pudo cargar el motor")
+          ? msg
+          : "No se pudo generar el vídeo. Prueba en el PC o con menos diapositivas."
+      );
     } finally {
       setGenerando(false);
       setFase("");
@@ -363,6 +473,40 @@ export function GenerarTikTok({ article, onClose }: { article: TikTokArticle; on
     if (nav.canShare && nav.canShare({ files: [file] })) {
       try { await nav.share({ files: [file] } as ShareData); } catch { /* cancelado */ }
     } else descargar();
+  }
+  function descargarPortada() {
+    if (!coverUrl) return;
+    const a = document.createElement("a");
+    a.href = coverUrl;
+    a.download = `portada-${article.slug}.png`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+  async function guardarVideo() {
+    if (!resultBlob) return;
+    setGuardando(true);
+    setError("");
+    try {
+      const res = await fetch("/api/admin/articulos/tiktok-upload", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ slug: article.slug, guardar: true }),
+      });
+      const info = await res.json();
+      if (!res.ok) throw new Error(info.error || "Error preparando el guardado");
+      const { createClient } = await import("@supabase/supabase-js");
+      const sb = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!);
+      const { error: upErr } = await sb.storage
+        .from(info.bucket)
+        .uploadToSignedUrl(info.path, info.token, resultBlob, { contentType: "video/mp4" });
+      if (upErr) throw upErr;
+      setGuardado({ url: `${info.publicUrl}?v=${Date.now()}`, fecha: new Date().toISOString() });
+    } catch (e) {
+      setError("No se pudo guardar el vídeo: " + (e instanceof Error ? e.message : "error"));
+    } finally {
+      setGuardando(false);
+    }
   }
   async function hacerQR() {
     if (!resultBlob) return;
@@ -426,6 +570,16 @@ export function GenerarTikTok({ article, onClose }: { article: TikTokArticle; on
             </select>
           </label>
 
+          {guardado && !resultUrl && (
+            <div style={{ background: "#ecfdf5", border: "1px solid #6ee7b7", borderRadius: 8, padding: "8px 10px", marginBottom: 12, fontSize: 12, color: "#065f46", display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+              <span>💾 Este artículo ya tiene vídeo guardado{guardado.fecha ? ` (${new Date(guardado.fecha).toLocaleDateString("es-ES")})` : ""}.</span>
+              <a href={guardado.url} target="_blank" rel="noopener" style={{ color: "#047857", fontWeight: 600 }}>Ver / descargar</a>
+              <button type="button" className="btn-ghost btn-mini" onClick={() => copiar("vurl", guardado.url)}>
+                {copiado === "vurl" ? "Copiado ✓" : "Copiar enlace"}
+              </button>
+            </div>
+          )}
+
           {!slides ? (
             <button type="button" className="btn-primary" onClick={generarGuion} disabled={loadingScript}>
               {loadingScript ? "Generando guion…" : "1. Generar guion + copy"}
@@ -433,8 +587,10 @@ export function GenerarTikTok({ article, onClose }: { article: TikTokArticle; on
           ) : (
             <>
               <div style={{ background: "#f9fafb", border: "1px solid #e5e7eb", borderRadius: 10, padding: 14, marginBottom: 14 }}>
-                <div style={{ fontSize: 12, fontWeight: 600, color: "#6b7280", marginBottom: 8 }}>
-                  Diapositivas — edita la letra y elige foto del artículo o clip de fondo
+                <div style={{ fontSize: 12, fontWeight: 600, color: "#6b7280", marginBottom: 8, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <span>Diapositivas — edita la letra y elige foto del artículo o clip de fondo</span>
+                  <button type="button" className="btn-ghost btn-mini" onClick={() => ponerTodas("foto")}>🖼 Todas con foto</button>
+                  <button type="button" className="btn-ghost btn-mini" onClick={() => ponerTodas("clip")} disabled={buscandoClips}>🎬 Todas con clip</button>
                 </div>
                 {avisos.length > 0 && (
                   <div style={{ background: "#fffbeb", border: "1px solid #fcd34d", borderRadius: 8, padding: "8px 10px", margin: "0 0 8px", fontSize: 12, color: "#92400e" }}>
@@ -542,6 +698,10 @@ export function GenerarTikTok({ article, onClose }: { article: TikTokArticle; on
                     <input type="checkbox" checked={animar} onChange={(e) => setAnimar(e.target.checked)} disabled={generando} />
                     Animar la letra (aparece en cada cambio)
                   </label>
+                  <label style={{ fontSize: 12, color: "#374151", fontWeight: 500, display: "flex", alignItems: "center", gap: 6 }}>
+                    <input type="checkbox" checked={zoom} onChange={(e) => setZoom(e.target.checked)} disabled={generando} />
+                    Zoom lento en las fotos
+                  </label>
                   <span style={{ fontSize: 11, color: "#9ca3af" }}>
                     Total ≈ {slides.length * segDur}s
                   </span>
@@ -568,6 +728,10 @@ export function GenerarTikTok({ article, onClose }: { article: TikTokArticle; on
               <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
                 <button type="button" className="btn-primary" onClick={compartir}>📲 Compartir a TikTok</button>
                 <button type="button" className="btn-ghost" onClick={descargar}>⬇️ Descargar</button>
+                <button type="button" className="btn-ghost" onClick={guardarVideo} disabled={guardando}>
+                  {guardando ? "Guardando…" : guardado ? "💾 Guardar de nuevo" : "💾 Guardar en el artículo"}
+                </button>
+                {coverUrl && <button type="button" className="btn-ghost" onClick={descargarPortada}>🖼 Portada (PNG)</button>}
                 <button type="button" className="btn-ghost" onClick={hacerQR} disabled={qrBusy}>
                   {qrBusy ? "Subiendo…" : "📱 QR para el móvil"}
                 </button>
@@ -587,9 +751,33 @@ export function GenerarTikTok({ article, onClose }: { article: TikTokArticle; on
                 </div>
               )}
 
-              <p style={{ fontSize: 11, color: "#6b7280", marginTop: 8 }}>
-                Sin audio a propósito: al subirlo a TikTok, añade el audio en tendencia y pega el copy. Pon el enlace del blog en tu bio.
-              </p>
+              {notas.length > 0 && (
+                <div style={{ background: "#fffbeb", border: "1px solid #fcd34d", borderRadius: 8, padding: "8px 10px", marginTop: 10, fontSize: 12, color: "#92400e" }}>
+                  Incidencias del montaje: {notas.join("; ")}.
+                </div>
+              )}
+              {guardado && (
+                <p style={{ fontSize: 12, color: "#065f46", margin: "10px 0 0" }}>
+                  💾 Guardado para este artículo: <a href={guardado.url} target="_blank" rel="noopener" style={{ color: "#047857", fontWeight: 600 }}>ver / descargar</a>
+                </p>
+              )}
+              <div style={{ background: "#f9fafb", border: "1px solid #e5e7eb", borderRadius: 10, padding: 12, marginTop: 12, fontSize: 12, color: "#374151" }}>
+                <div style={{ fontWeight: 600, marginBottom: 6 }}>Para publicar (TikTok / Instagram Reels)</div>
+                <ol style={{ margin: 0, paddingLeft: 18, lineHeight: 1.6 }}>
+                  <li>Sube el vídeo (compartir, descargar o QR). Sale sin audio a propósito.</li>
+                  <li>Elige la portada: la primera diapositiva ya lleva el gancho; también tienes el PNG.</li>
+                  <li>Añade el audio en tendencia y pega el copy + hashtags (botón de arriba).</li>
+                  <li>Pon el enlace del blog en tu bio.</li>
+                </ol>
+                {tipo === "afiliado" && (
+                  <p style={{ margin: "8px 0 0", color: "#92400e" }}>
+                    Artículo de afiliado: activa también el interruptor de contenido promocional de la plataforma además del #publi.
+                  </p>
+                )}
+                <p style={{ margin: "8px 0 0", color: "#6b7280" }}>
+                  La publicación directa desde aquí necesita aprobación de TikTok y Meta para su API; por ahora es manual.
+                </p>
+              </div>
             </div>
           )}
         </div>
