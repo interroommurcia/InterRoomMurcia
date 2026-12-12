@@ -295,7 +295,9 @@ export function GenerarTikTok({ article, onClose }: { article: TikTokArticle; on
         ffmpeg = new FFmpeg();
         ffmpeg.on("progress", ({ progress }) => {
           const { seg, total } = progRef.current;
-          setPct(Math.min(99, Math.round(((seg + Math.min(1, progress)) / total) * 100)));
+          // Con zoompan (imagen de 1 fotograma) ffmpeg informa de progresos absurdos (negativos): se acota a 0-1.
+          const p = Number.isFinite(progress) ? Math.max(0, Math.min(1, progress)) : 0;
+          setPct(Math.min(99, Math.round(((seg + p) / total) * 100)));
         });
         try {
           await ffmpeg.load({
