@@ -114,9 +114,13 @@ export const DEPARTAMENTOS: Departamento[] = [
         enlace: "/admin/articulos",
         codigo: "app/api/admin/articulos/revisar/route.ts",
         hace: [
-          "Nota 0-10 en cinco criterios (SEO, originalidad, estructura…)",
-          "Un motivo concreto por criterio",
+          "Juzga con la misma vara que escribe el Redactor (lee lib/redactor.ts): si cambias la voz allí, cambia el listón aquí",
+          "Nota 0-10 en siete criterios: utilidad práctica, fiabilidad, SEO/GEO, voz y originalidad, móvil, CTA/marca y FAQ",
+          "Mide en código lo medible (meta, keyword, nº de secciones y FAQ, palabras, párrafos largos, marca, tics de IA, «[verificar]» sin resolver, datos sin fuente) y no deja que la IA lo opine",
+          "La nota global la calcula el código: nunca sube más de 2 puntos sobre el peor criterio y un fallo grave la limita a 7",
+          "Cada crítica cita la frase o sección que falla; escala estricta (10 casi nunca, un artículo correcto pero genérico es un 6)",
         ],
+        ojo: "No navega: no puede confirmar un dato en la web, solo si está respaldado por las fuentes citadas. Para datos que cambian, verifícalos desde Claude Code con el Redactor.",
       },
       {
         nombre: "Corrector",
@@ -128,9 +132,12 @@ export const DEPARTAMENTOS: Departamento[] = [
         enlace: "/admin/articulos",
         codigo: "app/api/admin/articulos/corregir/route.ts",
         hace: [
-          "Arregla SEO on-page, estructura y CTA sin cambiar el tema",
-          "Marca con «[verificar]» cualquier cifra de la que no esté seguro",
+          "Reescribe con la voz del Redactor y solo lo que falla; lo que ya cumple se queda igual",
+          "Conserva los datos verificados (cifras, plazos, direcciones) y la sección «en la práctica»; nunca añade datos nuevos, porque no tiene internet",
+          "Mantiene 4 secciones en el mismo orden (las imágenes van ligadas a cada posición); si no lo consigue, no aplica nada",
+          "Vuelve a medir en código lo que escribió y, si aún incumple algo grave, reintenta una vez; lo que quede pendiente te lo enseña",
         ],
+        ojo: "Cambia el texto en el editor, no guarda: revisa la vista previa y pulsa «Guardar cambios». Conserva slug, keyword, fuentes e imágenes.",
       },
       {
         nombre: "Guionista TikTok",

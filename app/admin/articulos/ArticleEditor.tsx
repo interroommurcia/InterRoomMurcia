@@ -54,6 +54,7 @@ export function ArticleEditor({
   const [revisando, setRevisando] = useState(false);
   const [corrigiendo, setCorrigiendo] = useState(false);
   const [corregido, setCorregido] = useState(false);
+  const [pendientes, setPendientes] = useState<string[]>([]);
   const [revision, setRevision] = useState<null | {
     puntuacion_global: number;
     criterios: Record<string, { nota: number; motivo: string }>;
@@ -79,6 +80,7 @@ export function ArticleEditor({
           sections: art.sections,
           cta: art.cta,
           faq: art.faq,
+          fuentes: art.fuentes,
           revision: revision ?? undefined,
         }),
       });
@@ -108,6 +110,7 @@ export function ArticleEditor({
           : a.sections,
       }));
       setRevision(null);
+      setPendientes(Array.isArray(d.pendientes) ? d.pendientes : []);
       setCorregido(true);
     } catch (err: unknown) {
       setError("Error de red: " + (err instanceof Error ? err.message : "desconocido"));
@@ -132,6 +135,7 @@ export function ArticleEditor({
           sections: art.sections,
           cta: art.cta,
           faq: art.faq,
+          fuentes: art.fuentes,
           keyword: art.keyword,
         }),
       });
@@ -312,7 +316,11 @@ export function ArticleEditor({
             <div className="editor-revision" style={{ borderColor: "#2e7d32" }}>
               <div className="editor-revision-head">
                 <span className="editor-revision-score" data-nivel="alto">✓</span>
-                <span>Correcciones aplicadas en el editor. Revísalas (usa Vista previa) y pulsa <b>Guardar cambios</b> para publicarlas. Nada se ha guardado todavía. Se conservan slug, keyword, fuentes e imágenes.</span>
+                <span>Correcciones aplicadas en el editor. Revísalas (usa Vista previa) y pulsa <b>Guardar cambios</b> para publicarlas. Nada se ha guardado todavía. Se conservan slug, keyword, fuentes e imágenes.
+                  {pendientes.length > 0 && (
+                    <> <b>Aún incumple (medido en código):</b> {pendientes.join(" ")}</>
+                  )}
+                </span>
                 <button type="button" className="editor-remove" onClick={() => setCorregido(false)}>×</button>
               </div>
             </div>

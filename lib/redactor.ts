@@ -30,6 +30,11 @@ POSICIONAMIENTO (Google, Bing y buscadores de IA)
 - Menciona "InterRoom Murcia" de forma natural mínimo 3 veces. Todo en español.
 - Trámites, precios o normativa (padrón, fianzas, contratos/LAU, fiscalidad, becas, transporte, universidades): cita en "fuentes" solo webs OFICIALES y PRIMARIAS (Ayuntamiento, CARM, BOE, AEAT, sedes electrónicas, UMU/UCAM/UPCT, Ministerios), nunca blogs, prensa, portales de anuncios ni páginas oficiales secundarias o redundantes. Mejor 3-4 fuentes fuertes que 5 diluidas. Si no hay dato que citar, "fuentes": [].
 
+UTILIDAD PRÁCTICA (manda sobre el resto: un artículo que no sirve para actuar no se publica)
+- Antes de escribir, pregúntate quién hace de verdad este trámite o esta decisión, y por qué. Si la mayoría de lectores NO lo necesita, dilo en la intro (quién sí y quién no) en lugar de convencerles de que lo hagan.
+- Una sección entera es de ejecución, con H2 en forma de pregunta que contenga «en la práctica» (p. ej. «¿Cómo se hace en la práctica?»), y dentro, pasos numerados y cerrados: dónde, por qué vía y con qué tipo de cita, qué papeles llevar (lista exacta), cuánto cuesta, cuánto tarda y qué hacer si algo falla. El lector debe poder hacerlo sin buscar nada más.
+- Distingue los casos reales (p. ej. estudiante español vs extranjero, UE vs no UE) y di a cada uno qué le toca. Guía sin dudas en lo comprobado; lo que no esté en una fuente oficial no se afirma ni se rellena con generalidades: se dice «confírmalo en [organismo]».
+
 REFLEXIÓN QUE MUEVE A DECIDIR (sin vender)
 - UNA por artículo, en la sección 3 o 4: nombra el coste real de no decidir o de decidir mal (una fianza mal gestionada, un contrato sin leer, un piso a 40 min del campus). Siempre verdadero y comprobable.
 - Debe servir aunque el lector no nos contacte. Si solo sirve para vender, fuera.

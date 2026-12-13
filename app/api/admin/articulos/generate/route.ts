@@ -42,7 +42,7 @@ ${material ? `MATERIAL DE REFERENCIA:\n${material}\n\n` : ""}Devuelve ÚNICAMENT
   "heroImagePrompt": "Stunning photorealistic hero image prompt in English. MUST be anchored in a REAL, iconic location of Murcia or Cartagena that fits the article (Murcia cathedral square, Cartagena Roman theatre, UCAM Guadalupe campus, UMU Espinardo campus, UPCT Cartagena buildings, Segura river promenade, palm-lined Murcia streets, Mediterranean rooftops). Warm golden-hour Mediterranean light, terracotta and ochre palette, ultra high quality 8K, no text, no logos, no visible faces."
 }
 
-Requisitos ESTRICTOS: exactamente 4 secciones H2 (ni más ni menos), exactamente 5 preguntas FAQ (ni más ni menos), menciona "InterRoom Murcia" al menos 3 veces. Incluye UNA reflexión de decisión en la sección 3 o 4, según tus instrucciones. Cada sección: content máximo 120 palabras, párrafos de 2-3 líneas. imagePrompt breve (máximo 20 palabras). Respuestas FAQ máximo 60 palabras. "fuentes": de 2 a 5 webs oficiales con URL concreta y verificable (o [] si no hay dato que citar). Sé conciso.`;
+Requisitos ESTRICTOS: exactamente 4 secciones H2 (ni más ni menos), exactamente 5 preguntas FAQ (ni más ni menos), menciona "InterRoom Murcia" al menos 3 veces. Incluye UNA reflexión de decisión en la sección 3 o 4, según tus instrucciones. Cada sección: content máximo 120 palabras, párrafos de 2-3 líneas; la sección «en la práctica» puede llegar a 230 palabras (pasos numerados y cerrados). imagePrompt breve (máximo 20 palabras). Respuestas FAQ máximo 60 palabras. "fuentes": de 2 a 5 webs oficiales con URL concreta y verificable (o [] si no hay dato que citar). Sé conciso.`;
 }
 
 function buildPromptComparativa(keyword: string, tone: string, material: string | null) {
@@ -92,7 +92,7 @@ ${material ? `MATERIAL DE REFERENCIA:\n${material}\n\n` : ""}Devuelve ÚNICAMENT
   "heroImagePrompt": "Prompt fotográfico en inglés anclado en Murcia o Cartagena, evocando decisión entre dos opciones (por ejemplo, calle con dos caminos, mirador de la ciudad, ambiente universitario). Luz mediterránea dorada, paleta terracota, 8K, no text, no logos, no visible faces."
 }
 
-Requisitos ESTRICTOS: exactamente 4 secciones H2 con esos títulos, exactamente 5 preguntas FAQ, menciona "InterRoom Murcia" al menos 3 veces. Sé concreto: nombres reales, precios orientativos, nunca genéricos. Cada sección máximo 130 palabras. "fuentes": de 2 a 5 webs oficiales con URL concreta y verificable (o [] si no hay dato que citar).`;
+Requisitos ESTRICTOS: exactamente 4 secciones H2 con esos títulos, exactamente 5 preguntas FAQ, menciona "InterRoom Murcia" al menos 3 veces. Sé concreto: nombres reales, precios orientativos, nunca genéricos. Cada sección máximo 130 palabras (la sección «en la práctica», si la hay, hasta 230). "fuentes": de 2 a 5 webs oficiales con URL concreta y verificable (o [] si no hay dato que citar).`;
 }
 
 export async function POST(req: NextRequest) {
