@@ -85,7 +85,7 @@ export function ArticleEditor({
         }),
       });
       const d = await res.json();
-      if (!res.ok) {
+      if (!res.ok || d.error) {
         setError(d.error || `Error ${res.status} corrigiendo`);
         return;
       }
@@ -140,7 +140,7 @@ export function ArticleEditor({
         }),
       });
       const d = await res.json();
-      if (!res.ok) {
+      if (!res.ok || d.error) {
         setError(d.error || `Error ${res.status} revisando`);
       } else {
         setRevision(d);

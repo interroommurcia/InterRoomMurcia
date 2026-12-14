@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import Anthropic from "@anthropic-ai/sdk";
 import { REDACTOR_VOZ } from "../../../../../lib/redactor";
+import { respuestaConLatido } from "../../../../../lib/respuesta-latido";
 import { extraerJSON, medirArticulo, textoDeRespuesta } from "../../../../../lib/articulo-calidad";
 
 export const runtime = "edge";
-export const maxDuration = 60;
 
 // El Auditor juzga con la MISMA vara que escribe el Redactor (lib/redactor.ts):
 // si cambias la voz allí, aquí cambia el listón automáticamente.
@@ -84,7 +84,7 @@ export async function POST(req: NextRequest) {
   const anthropic = new Anthropic({ apiKey });
   const hallazgos = medirArticulo(body);
 
-  try {
+  return respuestaConLatido(async () => {
     const res = await anthropic.messages.create({
       model: "claude-sonnet-5-5",
       max_tokens: 8000,
@@ -92,13 +92,13 @@ export async function POST(req: NextRequest) {
       messages: [{ role: "user", content: buildPrompt(body, hallazgos.map((h) => (h.grave ? "[GRAVE] " : "") + h.texto)) }],
     });
     if (res.stop_reason === "max_tokens") {
-      return NextResponse.json({ error: "El Auditor se quedó sin espacio para responder. Vuelve a pulsar «Revisar»." }, { status: 502 });
+      return { error: "El Auditor se quedó sin espacio para responder. Vuelve a pulsar «Revisar»." };
     }
     const json = extraerJSON(textoDeRespuesta(res)) as
       | { criterios?: Record<string, Criterio>; riesgos?: string[]; sugerencias_top3?: string[] }
       | null;
     if (!json || typeof json !== "object" || !json.criterios) {
-      return NextResponse.json({ error: "Respuesta del modelo no parseable" }, { status: 502 });
+      return { error: "Respuesta del modelo no parseable" };
     }
 
     // Normaliza notas y calcula la global en código (no se fía del modelo).
@@ -109,7 +109,7 @@ export async function POST(req: NextRequest) {
       criterios[k] = { nota, motivo: String(v?.motivo ?? "") };
     }
     const claves = Object.keys(criterios);
-    if (claves.length === 0) return NextResponse.json({ error: "Respuesta del modelo sin criterios" }, { status: 502 });
+    if (claves.length === 0) return { error: "Respuesta del modelo sin criterios" };
 
     let suma = 0;
     let pesoTotal = 0;
@@ -126,7 +126,7 @@ export async function POST(req: NextRequest) {
     let global = Math.min(media, minimo + 2);
     // El GEO manda: la global nunca supera en más de 1 punto a la nota GEO.
     const geo = criterios.geo_citas_ia?.nota;
-    if (geo === undefined) return NextResponse.json({ error: "El Auditor no puntuó el GEO. Vuelve a pulsar «Revisar»." }, { status: 502 });
+    if (geo === undefined) return { error: "El Auditor no puntuó el GEO. Vuelve a pulsar «Revisar»." };
     global = Math.min(global, geo + 1);
     if (graves.length > 0) global = Math.min(global, 7);
     global = Math.round(global * 10) / 10;
@@ -139,15 +139,11 @@ export async function POST(req: NextRequest) {
     const sugerencias = Array.isArray(json.sugerencias_top3) ? json.sugerencias_top3.map(String).slice(0, 3) : [];
     if (leves.length) sugerencias.push(`Detalles menores medidos: ${leves.join(" ")}`);
 
-    return NextResponse.json({
+    return ({
       puntuacion_global: global,
       criterios,
       riesgos,
       sugerencias_top3: sugerencias,
     });
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Error interno";
-    console.error("[articulos/revisar]", err);
-    return NextResponse.json({ error: message }, { status: 500 });
-  }
+  });
 }

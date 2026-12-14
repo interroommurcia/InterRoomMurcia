@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import Anthropic from "@anthropic-ai/sdk";
 import { REDACTOR_VOZ } from "../../../../../lib/redactor";
+import { respuestaConLatido } from "../../../../../lib/respuesta-latido";
 import {
   LIMITE_SECCION,
   LIMITE_SECCION_PRACTICA,
@@ -11,7 +12,6 @@ import {
 } from "../../../../../lib/articulo-calidad";
 
 export const runtime = "edge";
-export const maxDuration = 60;
 
 // El Corrector escribe con la MISMA voz que el Redactor (lib/redactor.ts) y solo
 // reescribe lo que falla: lo que ya está bien y verificado se conserva.
@@ -72,11 +72,14 @@ NO incluyas slug, keyword, fuentes ni imágenes: se conservan.`;
 async function llamar(anthropic: Anthropic, art: Entrada, extra: string) {
   const res = await anthropic.messages.create({
     model: "claude-sonnet-5-5",
-    max_tokens: 12000,
+    // El razonamiento del modelo también cuenta aquí: con poco margen corta el JSON.
+    max_tokens: 20000,
     system: SYSTEM,
     messages: [{ role: "user", content: buildPrompt(art, extra) }],
   });
-  return extraerJSON(textoDeRespuesta(res)) as Record<string, unknown> | null;
+  const json = extraerJSON(textoDeRespuesta(res)) as Record<string, unknown> | null;
+  if (!json) console.warn("[articulos/corregir] sin JSON válido", res.stop_reason, res.usage.output_tokens);
+  return json;
 }
 
 function aMedible(art: Entrada, json: Record<string, unknown>): ArticuloMedible {
@@ -93,15 +96,17 @@ export async function POST(req: NextRequest) {
   const anthropic = new Anthropic({ apiKey });
   const originales = body.sections?.length ?? 0;
 
-  try {
+  return respuestaConLatido(async () => {
     const t0 = Date.now();
     let json = await llamar(anthropic, body, "");
-    if (!json) return NextResponse.json({ error: "Respuesta del modelo no parseable" }, { status: 502 });
+    // A veces el modelo rompe el JSON (una comilla sin escapar): se pide otra vez.
+    if (!json) json = await llamar(anthropic, body, "");
+    if (!json) return { error: "El Corrector no devolvió un artículo legible dos veces seguidas. Vuelve a pulsar «Corregir»." };
 
     let pendientes = medirArticulo(aMedible(body, json)).filter((h) => h.grave);
 
     // Un único reintento con los fallos medidos, solo si queda tiempo.
-    if (pendientes.length > 0 && Date.now() - t0 < 22000) {
+    if (pendientes.length > 0 && Date.now() - t0 < 60000) {
       const extra = `Tu versión anterior todavía incumple esto (medido en código). Arréglalo sin tocar lo demás:\n${pendientes.map((h) => `- ${h.texto}`).join("\n")}\n\nVersión anterior que debes corregir:\n${JSON.stringify(json)}\n\n`;
       const segundo = await llamar(anthropic, body, extra);
       if (segundo) {
@@ -115,17 +120,10 @@ export async function POST(req: NextRequest) {
 
     const secs = Array.isArray(json.sections) ? (json.sections as unknown[]) : [];
     if (secs.length !== originales) {
-      return NextResponse.json(
-        { error: `El Corrector devolvió ${secs.length} secciones y el artículo tiene ${originales}; no se aplica para no desordenar las imágenes. Vuelve a pulsar «Corregir».` },
-        { status: 502 },
-      );
+      return { error: `El Corrector devolvió ${secs.length} secciones y el artículo tiene ${originales}; no se aplica para no desordenar las imágenes. Vuelve a pulsar «Corregir».` };
     }
 
     const restantes = medirArticulo(aMedible(body, json)).map((h) => h.texto);
-    return NextResponse.json({ ...json, pendientes: restantes });
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Error interno";
-    console.error("[articulos/corregir]", err);
-    return NextResponse.json({ error: message }, { status: 500 });
-  }
+    return ({ ...json, pendientes: restantes });
+  });
 }
