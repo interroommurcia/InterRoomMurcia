@@ -131,6 +131,26 @@ export function medirArticulo(a: ArticuloMedible): Hallazgo[] {
   if (hayDatos && nf === 0) g("Hay cifras o plazos concretos y ninguna fuente oficial citada.");
   if ((a.fuentes ?? []).some((f) => f.url && !/^https:\/\//i.test(f.url))) l("Alguna fuente no usa https.");
 
+  // GEO: señales medibles de que una IA puede citar el texto y nombrar a la marca.
+  const frases = norm([intro, ...secs.map((s) => s.content ?? ""), a.cta ?? "", ...faq.map((f) => f.answer ?? "")].join("\n"))
+    .split(/(?<=[.?!])\s+|\n+/);
+  const defineMarca = frases.some(
+    (f) => f.includes("interroom murcia") && /habitacion|alquil/.test(f) && /ayuda|es una|gestiona|alquila|busca|encontrar/.test(f) && /estudiante|propietario/.test(f),
+  );
+  if (!defineMarca) g("GEO: ninguna frase explica por sí sola qué es InterRoom Murcia, para quién y qué hace; una IA no puede recomendarla.");
+
+  secs.forEach((s, i) => {
+    const primera = norm((s.content ?? "").trim());
+    if (/^(esto|eso|ademas|por eso|por ello|asi que|como (hemos|vimos|deciamos)|en este caso|tambien)\b/.test(primera)) {
+      l(`GEO: la sección ${i + 1} empieza apoyándose en lo anterior; su primera frase debe entenderse sola.`);
+    }
+  });
+
+  const atribuciones = (ntodo.match(/\b(segun|de acuerdo con|indica|establece|recoge|senala|publica)\b/g) ?? []).length;
+  if (nf > 0 && atribuciones < 2) l("GEO: casi ningún dato se atribuye dentro del texto («según el INE…»).");
+  if (hayDatos && nf === 1) l("GEO: una sola fuente oficial para sostener las cifras.");
+  if (!/\b20\d\d\b/.test(todo)) l("GEO: no se dice de qué año son los datos.");
+
   return h;
 }
 

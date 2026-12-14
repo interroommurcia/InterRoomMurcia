@@ -16,6 +16,14 @@ El artículo se escribió siguiendo estas reglas del Redactor. Son tu vara de me
 ${REDACTOR_VOZ}
 REGLAS DEL REDACTOR>>>
 
+LA PRIORIDAD ES EL GEO: que ChatGPT, Gemini, Perplexity o las respuestas de IA de Google citen este artículo y recomienden a InterRoom Murcia. Júzgalo como lo haría una IA que busca de dónde sacar una respuesta:
+1. ¿La respuesta está al principio y la primera frase de cada sección responde su pregunta sin necesitar contexto?
+2. ¿Cada dato se atribuye en el propio texto a un organismo concreto, con su año? Lo comprobable se cita; lo vago, no.
+3. ¿Hay cifras, plazos o frases textuales reales de fuentes oficiales? (Inventadas restan: nunca las premies.)
+4. ¿Aporta algo que la web oficial no dice (criterio local, qué hacer si falla)? Si solo la repite, la IA citará a la oficial.
+5. ¿Una frase autónoma une InterRoom Murcia con lo que hace, para quién y dónde, de modo que una IA pueda recomendarla por su nombre?
+6. ¿Las preguntas (H2 y FAQ) son las que alguien le escribiría tal cual a un chat de IA?
+
 ESCALA (estricta)
 - 10 = publicable ya, sin tocar nada, difícil de mejorar. Casi nunca.
 - 8-9 = bueno; faltan detalles menores.
@@ -32,9 +40,10 @@ function buildPrompt(art: unknown, objetivos: string[]) {
 
 {
   "criterios": {
+    "geo_citas_ia": { "nota": 0-10, "motivo": "¿la citaría y recomendaría una IA? respuesta directa, frases autónomas, datos atribuidos con año, valor propio frente a la web oficial, InterRoom Murcia definida" },
     "utilidad_practica": { "nota": 0-10, "motivo": "¿puede el lector ejecutar el trámite o la decisión sin buscar nada más? ¿hay sección «en la práctica» con pasos cerrados (dónde, tipo de cita, papeles exactos, coste, plazo, qué hacer si falla)? ¿distingue casos reales y dice a quién NO le hace falta? Cita lo que falta." },
     "fiabilidad": { "nota": 0-10, "motivo": "datos concretos respaldados por las fuentes citadas; fuentes oficiales y primarias; nada afirmado con más fuerza que su fuente" },
-    "seo_geo": { "nota": 0-10, "motivo": "una intención de búsqueda; las primeras 40-60 palabras responden la keyword; H2 en pregunta; párrafos citables sueltos; entidades locales" },
+    "seo": { "nota": 0-10, "motivo": "una sola intención de búsqueda; keyword en título, H1, meta e intro; entidades locales" },
     "voz_originalidad": { "nota": 0-10, "motivo": "suena a escritor de oficio con criterio local, o a IA genérica; tics prohibidos; testimonios inventados; urgencia falsa" },
     "estructura_mobile": { "nota": 0-10, "motivo": "párrafos cortos, escaneable en 390 px, ritmo de frases" },
     "cta_marca": { "nota": 0-10, "motivo": "menciones naturales de InterRoom Murcia; UNA reflexión que mueve a decidir en la sección 3 o 4, verdadera y útil sin vender; CTA de un paso pequeño que no repite el resumen" },
@@ -53,9 +62,10 @@ ${JSON.stringify(art)}`;
 
 // Pesos de cada criterio en la nota global.
 const PESOS: Record<string, number> = {
+  geo_citas_ia: 5,
   utilidad_practica: 3,
   fiabilidad: 3,
-  seo_geo: 2,
+  seo: 1,
   voz_originalidad: 2,
   estructura_mobile: 1,
   cta_marca: 1,
@@ -114,6 +124,10 @@ export async function POST(req: NextRequest) {
     // Un punto débil no se puede esconder tras la media: tope = peor criterio + 2,
     // y un fallo objetivo grave limita la nota a 7.
     let global = Math.min(media, minimo + 2);
+    // El GEO manda: la global nunca supera en más de 1 punto a la nota GEO.
+    const geo = criterios.geo_citas_ia?.nota;
+    if (geo === undefined) return NextResponse.json({ error: "El Auditor no puntuó el GEO. Vuelve a pulsar «Revisar»." }, { status: 502 });
+    global = Math.min(global, geo + 1);
     if (graves.length > 0) global = Math.min(global, 7);
     global = Math.round(global * 10) / 10;
 

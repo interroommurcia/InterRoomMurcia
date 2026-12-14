@@ -115,7 +115,8 @@ export const DEPARTAMENTOS: Departamento[] = [
         codigo: "app/api/admin/articulos/revisar/route.ts",
         hace: [
           "Juzga con la misma vara que escribe el Redactor (lee lib/redactor.ts): si cambias la voz allí, cambia el listón aquí",
-          "Nota 0-10 en siete criterios: utilidad práctica, fiabilidad, SEO/GEO, voz y originalidad, móvil, CTA/marca y FAQ",
+          "Manda el GEO: si una IA citaría el artículo y recomendaría a InterRoom. Es el criterio de más peso y la nota global nunca lo supera en más de 1 punto",
+          "Nota 0-10 en ocho criterios: GEO, utilidad práctica, fiabilidad, SEO, voz y originalidad, móvil, CTA/marca y FAQ",
           "Mide en código lo medible (meta, keyword, nº de secciones y FAQ, palabras, párrafos largos, marca, tics de IA, «[verificar]» sin resolver, datos sin fuente) y no deja que la IA lo opine",
           "La nota global la calcula el código: nunca sube más de 2 puntos sobre el peor criterio y un fallo grave la limita a 7",
           "Cada crítica cita la frase o sección que falla; escala estricta (10 casi nunca, un artículo correcto pero genérico es un 6)",
