@@ -169,7 +169,8 @@ export const DEPARTAMENTOS: Departamento[] = [
         enlace: "/admin/articulos",
         codigo: "app/api/admin/articulos/generate-images/route.ts",
         hace: [
-          "Crea la foto de portada y las de las 4 secciones",
+          "Portada automática sin IA: al guardar un artículo sin imagen le pone una foto REAL del banco (según ciudad y si es un trámite, repartiendo las menos usadas)",
+          "Con el botón, crea con IA la foto de portada y las de las 4 secciones",
           "Estilo fijo: Murcia, luz dorada, terracota, sin texto ni logos",
           "Las convierte a WebP 1280×720 (y miniatura) y las sube a Supabase Storage",
         ],

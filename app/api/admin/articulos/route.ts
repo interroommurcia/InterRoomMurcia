@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "../../../../lib/supabaseAdmin";
+import { elegirFoto, listarBanco, usosDePortadas } from "../../../../lib/banco-fotos";
 
 export async function GET(req: NextRequest) {
   const supabaseAdmin = getSupabaseAdmin();
@@ -43,13 +44,30 @@ export async function POST(req: NextRequest) {
 
   if (!slug || !h1) return NextResponse.json({ error: "slug y h1 requeridos" }, { status: 400 });
 
+  // Portada: la que llega; si no, la que ya tenía ese slug; si no, una del banco
+  // de fotos reales. Si el banco falla, el artículo se guarda igual sin portada.
+  let portada: { hero_image?: string | null; hero_image_thumb?: string | null } = { hero_image, hero_image_thumb };
+  if (!hero_image) {
+    const previo = await supabaseAdmin.from("articulos").select("hero_image, hero_image_thumb").eq("slug", slug).maybeSingle();
+    if (previo.data?.hero_image) {
+      portada = previo.data;
+    } else {
+      try {
+        const foto = elegirFoto(await listarBanco(supabaseAdmin), { slug, keyword, h1, intro }, await usosDePortadas(supabaseAdmin));
+        if (foto) portada = { hero_image: foto.url, hero_image_thumb: foto.thumb };
+      } catch (e) {
+        console.warn("[articulos] sin portada automática", e);
+      }
+    }
+  }
+
   const origen = origen_generacion === "masa" ? "masa" : "unitario";
   const base = {
     slug, meta_title, meta_description, h1, intro,
     sections: sections ?? [], cta,
     faq: faq ?? [],
     fuentes: fuentes ?? [],
-    hero_image, hero_image_thumb, hero_image_credit,
+    ...portada, hero_image_credit,
     hero_image_credit_url, hero_image_source, keyword,
     estado: "borrador",
     mostrar_en_listado: mostrar_en_listado ?? true,

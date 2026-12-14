@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { ArticleEditor, type EditableArticle } from "./ArticleEditor";
+import BancoFotos from "./BancoFotos";
 import { ArticlePreview } from "./ArticlePreview";
 import { GenerarTikTok, type TikTokArticle } from "./GenerarTikTok";
 import ArticleRail from "../../../components/ArticleRail";
@@ -530,6 +531,7 @@ export default function ArticulosManager() {
       {tiktokArticle && (
         <GenerarTikTok article={tiktokArticle} onClose={() => setTiktokArticle(null)} />
       )}
+      <BancoFotos />
       <div className="articulos-generator">
         <div className="piso-form">
           <label>
