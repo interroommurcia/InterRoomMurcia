@@ -3,12 +3,14 @@ import Anthropic from "@anthropic-ai/sdk";
 import { REDACTOR_VOZ } from "../../../../../lib/redactor";
 import { respuestaConLatido } from "../../../../../lib/respuesta-latido";
 import {
+  COMPROBACIONES_CODIGO,
   LIMITE_SECCION,
   LIMITE_SECCION_PRACTICA,
   extraerJSON,
   medirArticulo,
   textoDeRespuesta,
   type ArticuloMedible,
+  type Hallazgo,
 } from "../../../../../lib/articulo-calidad";
 
 export const runtime = "edge";
@@ -26,6 +28,8 @@ REGLAS DE LA CORRECCIÓN (mandan sobre lo anterior si chocan)
 - No reescribas por reescribir: lo que ya cumple, se queda igual (palabra por palabra si es un dato).
 - DATOS: todo dato concreto que ya está en el artículo (cifras, plazos, direcciones, nombres de trámite, requisitos) viene de fuentes oficiales y se CONSERVA tal cual. NUNCA añades un dato nuevo (precio, plazo, fecha, dirección, norma, URL): no tienes internet. Si el Auditor señala un dato dudoso o más fuerte que su fuente, lo suavizas («confírmalo en [organismo]») o lo quitas. No uses «[verificar]»: si dudas, «confírmalo en [organismo]».
 - La sección «en la práctica» se conserva con sus pasos numerados y cerrados; puedes mejorarla (más claridad, un caso que falte) pero no quitar pasos reales. Puede llegar a ${LIMITE_SECCION_PRACTICA} palabras. Las demás secciones, máximo ${LIMITE_SECCION}.
+- Atribuye un dato a un organismo («según…») solo si es de una fuente citada y el artículo ya los relaciona; si no, «confírmalo en [organismo]». Nunca atribuyas a una fuente algo que no sabes que dice.
+- Para arreglar un fallo no vacíes el artículo: suaviza o reescribe antes que borrar pasos o datos útiles.
 - Exactamente 4 secciones, en el MISMO orden y con el MISMO tema que las originales (las imágenes van ligadas a cada posición). Exactamente 5 preguntas de FAQ.
 - Intro máximo 150 palabras; párrafos de máximo 3 líneas en móvil (unas 40 palabras); respuestas de FAQ máximo 60 palabras; meta título máximo 60 caracteres; meta descripción máximo 155.
 - "InterRoom Murcia" al menos 3 veces, natural. Ni URLs en el texto ni emojis ni exclamaciones.
@@ -39,10 +43,18 @@ type Entrada = Record<string, unknown> & {
   revision?: unknown;
 };
 
+// Los fallos del Auditor, como lista de tareas obligatorias.
+function fallosDe(revision: unknown): string {
+  const fallos = (revision as { fallos?: Array<{ id: string; texto: string; necesita_dato?: boolean }> } | undefined)?.fallos;
+  const mios = (fallos ?? []).filter((f) => !f.necesita_dato);
+  if (!mios.length) return "";
+  return `El Auditor ha marcado estos fallos. Arregla TODOS, uno por uno, sin estropear lo que ya cumple:\n${mios.map((f, i) => `${i + 1}. [${f.id}] ${f.texto}`).join("\n")}\n\n`;
+}
+
 function buildPrompt(art: Entrada, extra: string) {
   return `Corrige el siguiente artículo. Keyword principal: "${art.keyword ?? ""}".
 
-${art.revision ? `Auditoría previa (ataca estos fallos):\n${JSON.stringify(art.revision)}\n\n` : ""}${extra}Fuentes oficiales ya citadas (respaldan los datos del texto; no las toques):
+${fallosDe(art.revision)}${extra}Fuentes oficiales ya citadas (respaldan los datos del texto; no las toques):
 ${JSON.stringify((art.fuentes ?? []).map((f) => ({ label: f.label, url: f.url })))}
 
 Artículo actual (JSON):
@@ -82,6 +94,8 @@ async function llamar(anthropic: Anthropic, art: Entrada, extra: string) {
   return json;
 }
 
+const arreglable = (h: Hallazgo) => !("manual" in COMPROBACIONES_CODIGO[h.id]);
+
 function aMedible(art: Entrada, json: Record<string, unknown>): ArticuloMedible {
   return { ...(json as ArticuloMedible), keyword: art.keyword ?? null, fuentes: art.fuentes ?? [] };
 }
@@ -103,14 +117,14 @@ export async function POST(req: NextRequest) {
     if (!json) json = await llamar(anthropic, body, "");
     if (!json) return { error: "El Corrector no devolvió un artículo legible dos veces seguidas. Vuelve a pulsar «Corregir»." };
 
-    let pendientes = medirArticulo(aMedible(body, json)).filter((h) => h.grave);
+    let pendientes = medirArticulo(aMedible(body, json)).filter(arreglable);
 
     // Un único reintento con los fallos medidos, solo si queda tiempo.
     if (pendientes.length > 0 && Date.now() - t0 < 60000) {
       const extra = `Tu versión anterior todavía incumple esto (medido en código). Arréglalo sin tocar lo demás:\n${pendientes.map((h) => `- ${h.texto}`).join("\n")}\n\nVersión anterior que debes corregir:\n${JSON.stringify(json)}\n\n`;
       const segundo = await llamar(anthropic, body, extra);
       if (segundo) {
-        const p2 = medirArticulo(aMedible(body, segundo)).filter((h) => h.grave);
+        const p2 = medirArticulo(aMedible(body, segundo)).filter(arreglable);
         if (p2.length <= pendientes.length) {
           json = segundo;
           pendientes = p2;

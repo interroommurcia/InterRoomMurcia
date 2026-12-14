@@ -37,6 +37,61 @@ async function uploadFile(slug: string, file: File): Promise<string> {
   return url as string;
 }
 
+type Fallo = { id: string; criterio: string; texto: string; necesita_dato: boolean };
+type Revision = {
+  puntuacion_global: number;
+  criterios: Record<string, { nota: number; motivo: string }>;
+  fallos: Fallo[];
+};
+
+const MAX_VUELTAS = 5;
+
+async function pedir<T>(ruta: string, cuerpo: unknown): Promise<T> {
+  const res = await fetch(ruta, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cuerpo) });
+  const d = await res.json();
+  if (!res.ok || d.error) throw new Error(d.error || `Error ${res.status}`);
+  return d as T;
+}
+
+const textoDe = (a: EditableArticle) => ({
+  keyword: a.keyword,
+  meta_title: a.meta_title,
+  meta_description: a.meta_description,
+  h1: a.h1,
+  intro: a.intro,
+  sections: a.sections,
+  cta: a.cta,
+  faq: a.faq,
+  fuentes: a.fuentes,
+});
+
+const pedirRevision = (a: EditableArticle, anteriores: string[] = []) =>
+  pedir<Revision>("/api/admin/articulos/revisar", { ...textoDe(a), anteriores });
+
+// La IA solo reescribe el texto: se conservan slug, keyword, fuentes, hero,
+// plantilla e imágenes/vídeos de cada sección.
+async function pedirCorreccion(a: EditableArticle, revision: Revision): Promise<EditableArticle> {
+  const d = await pedir<Partial<EditableArticle>>("/api/admin/articulos/corregir", { ...textoDe(a), revision });
+  return {
+    ...a,
+    meta_title: d.meta_title ?? a.meta_title,
+    meta_description: d.meta_description ?? a.meta_description,
+    h1: d.h1 ?? a.h1,
+    intro: d.intro ?? a.intro,
+    cta: d.cta ?? a.cta,
+    faq: Array.isArray(d.faq) ? d.faq : a.faq,
+    sections: Array.isArray(d.sections)
+      ? d.sections.map((s, i) => ({
+          h2: s.h2,
+          content: s.content,
+          highlight: s.highlight ?? null,
+          image: a.sections[i]?.image,
+          video: a.sections[i]?.video,
+        }))
+      : a.sections,
+  };
+}
+
 export function ArticleEditor({
   article: initial,
   onClose,
@@ -53,68 +108,47 @@ export function ArticleEditor({
   const [uploading, setUploading] = useState<string | null>(null);
   const [revisando, setRevisando] = useState(false);
   const [corrigiendo, setCorrigiendo] = useState(false);
-  const [corregido, setCorregido] = useState(false);
-  const [pendientes, setPendientes] = useState<string[]>([]);
-  const [revision, setRevision] = useState<null | {
-    puntuacion_global: number;
-    criterios: Record<string, { nota: number; motivo: string }>;
-    riesgos: string[];
-    sugerencias_top3: string[];
-  }>(null);
+  const [corregido, setCorregido] = useState("");
+  const [progreso, setProgreso] = useState("");
+  const [revision, setRevision] = useState<Revision | null>(null);
   const heroInputRef = useRef<HTMLInputElement>(null);
 
+  // Revisa, corrige todos los fallos y vuelve a revisar hasta que no quede nada
+  // que la IA pueda arreglar sola. Se queda con la versión de mejor nota.
   async function corregir() {
     setCorrigiendo(true);
     setError("");
-    setCorregido(false);
+    setCorregido("");
+    let mejor: { art: EditableArticle; rev: Revision } | null = null;
     try {
-      const res = await fetch("/api/admin/articulos/corregir", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          keyword: art.keyword,
-          meta_title: art.meta_title,
-          meta_description: art.meta_description,
-          h1: art.h1,
-          intro: art.intro,
-          sections: art.sections,
-          cta: art.cta,
-          faq: art.faq,
-          fuentes: art.fuentes,
-          revision: revision ?? undefined,
-        }),
-      });
-      const d = await res.json();
-      if (!res.ok || d.error) {
-        setError(d.error || `Error ${res.status} corrigiendo`);
-        return;
+      setProgreso("Revisando…");
+      let actual = art;
+      let rev = await pedirRevision(actual);
+      const inicial = rev.puntuacion_global;
+      mejor = { art: actual, rev };
+      let sinMejorar = 0;
+      for (let vuelta = 1; vuelta <= MAX_VUELTAS; vuelta++) {
+        const arreglables = rev.fallos.filter((f) => !f.necesita_dato);
+        if (!arreglables.length) break;
+        setProgreso(`Vuelta ${vuelta}: nota ${rev.puntuacion_global}, corrigiendo ${arreglables.length} fallos…`);
+        actual = await pedirCorreccion(actual, rev);
+        setProgreso(`Vuelta ${vuelta}: comprobando…`);
+        rev = await pedirRevision(actual, arreglables.map((f) => f.id));
+        // Para tras dos vueltas seguidas sin mejorar la mejor nota.
+        if (rev.puntuacion_global > mejor.rev.puntuacion_global) {
+          mejor = { art: actual, rev };
+          sinMejorar = 0;
+        } else if (++sinMejorar >= 2) break;
       }
-      // Fusiona: conserva slug, keyword, fuentes, hero, plantilla e imágenes/vídeos
-      // de cada sección (la IA solo reescribe el texto).
-      setArt((a) => ({
-        ...a,
-        meta_title: d.meta_title ?? a.meta_title,
-        meta_description: d.meta_description ?? a.meta_description,
-        h1: d.h1 ?? a.h1,
-        intro: d.intro ?? a.intro,
-        cta: d.cta ?? a.cta,
-        faq: Array.isArray(d.faq) ? d.faq : a.faq,
-        sections: Array.isArray(d.sections)
-          ? d.sections.map((s: Section, i: number) => ({
-              h2: s.h2,
-              content: s.content,
-              highlight: s.highlight ?? null,
-              image: a.sections[i]?.image,
-              video: a.sections[i]?.video,
-            }))
-          : a.sections,
-      }));
-      setRevision(null);
-      setPendientes(Array.isArray(d.pendientes) ? d.pendientes : []);
-      setCorregido(true);
+      setCorregido(`Nota: de ${inicial} a ${mejor.rev.puntuacion_global}.`);
     } catch (err: unknown) {
-      setError("Error de red: " + (err instanceof Error ? err.message : "desconocido"));
+      setError(err instanceof Error ? err.message : "Error de red");
     } finally {
+      if (mejor) {
+        setArt(mejor.art);
+        setRevision(mejor.rev);
+      }
+      setProgreso("");
       setCorrigiendo(false);
     }
   }
@@ -123,30 +157,11 @@ export function ArticleEditor({
     setRevisando(true);
     setError("");
     setRevision(null);
+    setCorregido("");
     try {
-      const res = await fetch("/api/admin/articulos/revisar", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          h1: art.h1,
-          meta_title: art.meta_title,
-          meta_description: art.meta_description,
-          intro: art.intro,
-          sections: art.sections,
-          cta: art.cta,
-          faq: art.faq,
-          fuentes: art.fuentes,
-          keyword: art.keyword,
-        }),
-      });
-      const d = await res.json();
-      if (!res.ok || d.error) {
-        setError(d.error || `Error ${res.status} revisando`);
-      } else {
-        setRevision(d);
-      }
+      setRevision(await pedirRevision(art));
     } catch (err: unknown) {
-      setError("Error de red: " + (err instanceof Error ? err.message : "desconocido"));
+      setError(err instanceof Error ? err.message : "Error de red");
     } finally {
       setRevisando(false);
     }
@@ -282,8 +297,8 @@ export function ArticleEditor({
             <button type="button" className="btn-ghost" onClick={revisar} disabled={revisando || corrigiendo || saving}>
               {revisando ? "Revisando…" : "Revisar con IA"}
             </button>
-            <button type="button" className="btn-ghost" onClick={corregir} disabled={corrigiendo || revisando || saving} title="Reescribe el texto para subir la nota. No toca el slug ni la keyword. Lo aplica aquí para que lo revises; no se guarda hasta que pulses Guardar.">
-              {corrigiendo ? "Corrigiendo…" : "Corregir con IA"}
+            <button type="button" className="btn-ghost" onClick={corregir} disabled={corrigiendo || revisando || saving} title="Revisa y corrige varias veces hasta que no quede nada que pueda arreglar solo (varios minutos). No se guarda hasta que pulses Guardar.">
+              {corrigiendo ? progreso || "Corrigiendo…" : "Corregir con IA"}
             </button>
             <button type="button" className="btn-ghost" onClick={onClose}>
               Cancelar
@@ -316,12 +331,8 @@ export function ArticleEditor({
             <div className="editor-revision" style={{ borderColor: "#2e7d32" }}>
               <div className="editor-revision-head">
                 <span className="editor-revision-score" data-nivel="alto">✓</span>
-                <span>Correcciones aplicadas en el editor. Revísalas (usa Vista previa) y pulsa <b>Guardar cambios</b> para publicarlas. Nada se ha guardado todavía. Se conservan slug, keyword, fuentes e imágenes.
-                  {pendientes.length > 0 && (
-                    <> <b>Aún incumple (medido en código):</b> {pendientes.join(" ")}</>
-                  )}
-                </span>
-                <button type="button" className="editor-remove" onClick={() => setCorregido(false)}>×</button>
+                <span>{corregido} Revisa la Vista previa y pulsa <b>Guardar cambios</b>: nada se ha guardado todavía.</span>
+                <button type="button" className="editor-remove" onClick={() => setCorregido("")}>×</button>
               </div>
             </div>
           )}
@@ -331,7 +342,7 @@ export function ArticleEditor({
                 <span className="editor-revision-score" data-nivel={revision.puntuacion_global >= 8 ? "alto" : revision.puntuacion_global >= 5 ? "medio" : "bajo"}>
                   {revision.puntuacion_global.toFixed(1)}/10
                 </span>
-                <span>Revisión IA</span>
+                <span>{revision.fallos.length ? `Fallan ${revision.fallos.length} comprobaciones` : "Cumple todas las comprobaciones"}</span>
                 <button type="button" className="editor-remove" onClick={() => setRevision(null)}>×</button>
               </div>
               <div className="editor-revision-criterios">
@@ -341,16 +352,18 @@ export function ArticleEditor({
                   </div>
                 ))}
               </div>
-              {revision.riesgos.length > 0 && (
+              {revision.fallos.some((f) => f.necesita_dato) && (
                 <div className="editor-revision-riesgos">
-                  <b>Riesgos:</b>
-                  <ul>{revision.riesgos.map((r, i) => <li key={i}>{r}</li>)}</ul>
+                  <b>Necesitan un dato o una fuente tuya:</b>
+                  <ul>{revision.fallos.filter((f) => f.necesita_dato).map((f) => <li key={f.id}>{f.texto}</li>)}</ul>
                 </div>
               )}
-              <div className="editor-revision-sugerencias">
-                <b>Top 3 mejoras:</b>
-                <ol>{revision.sugerencias_top3.map((s, i) => <li key={i}>{s}</li>)}</ol>
-              </div>
+              {revision.fallos.some((f) => !f.necesita_dato) && (
+                <div className="editor-revision-sugerencias">
+                  <b>Los arregla «Corregir con IA»:</b>
+                  <ul>{revision.fallos.filter((f) => !f.necesita_dato).map((f) => <li key={f.id}>{f.texto}</li>)}</ul>
+                </div>
+              )}
             </div>
           )}
 

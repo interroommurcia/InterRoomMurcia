@@ -2,77 +2,63 @@ import { NextRequest, NextResponse } from "next/server";
 import Anthropic from "@anthropic-ai/sdk";
 import { REDACTOR_VOZ } from "../../../../../lib/redactor";
 import { respuestaConLatido } from "../../../../../lib/respuesta-latido";
-import { extraerJSON, medirArticulo, textoDeRespuesta } from "../../../../../lib/articulo-calidad";
+import {
+  COMPROBACIONES_CODIGO,
+  extraerJSON,
+  medirArticulo,
+  textoDeRespuesta,
+  type Criterio,
+} from "../../../../../lib/articulo-calidad";
 
 export const runtime = "edge";
 
-// El Auditor juzga con la MISMA vara que escribe el Redactor (lib/redactor.ts):
-// si cambias la voz allí, aquí cambia el listón automáticamente.
-const SYSTEM = `Eres el Auditor de InterRoom Murcia: el último filtro antes de publicar. Tu nota es la «gold master»: solo se publica lo que de verdad es excelente. No eres amable ni complaciente; tampoco inventas problemas. Cada crítica cita la frase o sección concreta que falla.
+// Lista FIJA de comprobaciones que necesitan criterio (sí/no). Junto con las
+// medidas en código forman la nota: no se inventan exigencias nuevas en cada pasada.
+const COMPROBACIONES_IA: Array<{ id: string; criterio: Criterio; peso: number; pregunta: string }> = [
+  { id: "geo_respuesta", criterio: "geo_citas_ia", peso: 3, pregunta: "Las primeras 40-60 palabras de la intro responden de forma directa la pregunta de la keyword." },
+  { id: "geo_secciones", criterio: "geo_citas_ia", peso: 3, pregunta: "La primera frase de cada sección responde su H2 y se entiende sin leer nada antes." },
+  { id: "geo_datos", criterio: "geo_citas_ia", peso: 3, pregunta: "Cada cifra, plazo o requisito importante dice en el propio texto de qué organismo sale." },
+  { id: "geo_valor", criterio: "geo_citas_ia", peso: 3, pregunta: "Aporta al menos un criterio práctico que la web oficial no da (qué hacer si falla, qué preguntar, error a evitar)." },
+  { id: "util_quien", criterio: "utilidad_practica", peso: 2, pregunta: "Dice a quién le hace falta y a quién no (cumple si el tema no lo requiere)." },
+  { id: "util_pasos", criterio: "utilidad_practica", peso: 3, pregunta: "La sección «en la práctica» permite actuar: pasos numerados con dónde, cómo, qué llevar, coste y plazo cuando existan en el tema." },
+  { id: "util_fallo", criterio: "utilidad_practica", peso: 2, pregunta: "Dice qué hacer si algo falla." },
+  { id: "fiab_respaldo", criterio: "fiabilidad", peso: 3, pregunta: "Ningún dato concreto queda sin respaldo: o lo cubre una fuente citada o se dice «confírmalo en…»." },
+  { id: "fiab_fuerza", criterio: "fiabilidad", peso: 3, pregunta: "Nada se afirma con más fuerza de la que permite su fuente." },
+  { id: "voz_natural", criterio: "voz_originalidad", peso: 2, pregunta: "Suena a persona con criterio: sin lenguaje burocrático ni de proceso interno («en los artículos revisados»)." },
+  { id: "voz_repeticion", criterio: "voz_originalidad", peso: 2, pregunta: "La misma recomendación o frase no aparece más de dos veces en todo el artículo." },
+  { id: "cta_reflexion", criterio: "cta_marca", peso: 1, pregunta: "Hay una reflexión de decisión verdadera en la sección 3 o 4 y el CTA pide un paso pequeño y concreto." },
+  { id: "faq_respuestas", criterio: "faq_util", peso: 1, pregunta: "Las FAQ son preguntas reales y sus respuestas no copian el cuerpo ni meten datos nuevos." },
+];
 
-El artículo se escribió siguiendo estas reglas del Redactor. Son tu vara de medir:
+const SYSTEM = `Eres el Auditor de InterRoom Murcia. Verificas un artículo contra una LISTA CERRADA de comprobaciones: para cada una decides si cumple o no. No añades exigencias que no estén en la lista.
 
-<<<REGLAS DEL REDACTOR
+La prioridad es el GEO: que ChatGPT, Gemini o Perplexity puedan citar el artículo y recomendar a InterRoom Murcia.
+
+Reglas del Redactor con las que se escribió (contexto para juzgar):
+<<<
 ${REDACTOR_VOZ}
-REGLAS DEL REDACTOR>>>
+>>>
 
-LA PRIORIDAD ES EL GEO: que ChatGPT, Gemini, Perplexity o las respuestas de IA de Google citen este artículo y recomienden a InterRoom Murcia. Júzgalo como lo haría una IA que busca de dónde sacar una respuesta:
-1. ¿La respuesta está al principio y la primera frase de cada sección responde su pregunta sin necesitar contexto?
-2. ¿Cada dato se atribuye en el propio texto a un organismo concreto, con su año? Lo comprobable se cita; lo vago, no.
-3. ¿Hay cifras, plazos o frases textuales reales de fuentes oficiales? (Inventadas restan: nunca las premies.)
-4. ¿Aporta algo que la web oficial no dice (criterio local, qué hacer si falla)? Si solo la repite, la IA citará a la oficial.
-5. ¿Una frase autónoma une InterRoom Murcia con lo que hace, para quién y dónde, de modo que una IA pueda recomendarla por su nombre?
-6. ¿Las preguntas (H2 y FAQ) son las que alguien le escribiría tal cual a un chat de IA?
-
-ESCALA (estricta)
-- 10 = publicable ya, sin tocar nada, difícil de mejorar. Casi nunca.
-- 8-9 = bueno; faltan detalles menores.
-- 6-7 = flojo: se publica solo con arreglos.
-- 4-5 = problemas serios. 0-3 = rehacer.
-Un artículo medio, correcto pero genérico, es un 6. No des más de 8 si hay un solo fallo grave.
-
-NO PUEDES NAVEGAR. No confirmes datos por tu cuenta: juzga si cada dato concreto (cifra, plazo, dirección, requisito, norma) está respaldado por las fuentes oficiales citadas y si está redactado con la cautela que merece. Un dato concreto sin fuente que lo respalde, o una afirmación más fuerte que lo que dice su fuente, es un riesgo GRAVE. Es mejor «confírmalo en [organismo]» que un dato dudoso.
+CÓMO JUZGAR
+- Sé exigente pero justo: marca "cumple": false solo si puedes citar la frase o sección que lo incumple, o decir exactamente qué falta. En caso de duda razonable, cumple.
+- "arreglo": instrucción concreta que un redactor SIN internet pueda ejecutar: reescribir, mover, atribuir a una fuente ya citada, suavizar a «confírmalo en [organismo]» o quitar.
+- "necesita_dato": true SOLO si no se puede arreglar así y hace falta que una persona aporte un dato o una fuente nueva.
+- No puedes navegar: juzga los datos contra las fuentes citadas.
 
 Devuelves SOLO un JSON, sin texto fuera.`;
 
-function buildPrompt(art: unknown, objetivos: string[]) {
-  return `Audita este artículo (JSON). Cada "motivo" ocupa como máximo 45 palabras: la crítica más importante, concreta y con la frase o sección que falla. Cada riesgo, máximo 35 palabras. No repitas lo que ya dicen las medidas objetivas. Devuelve ÚNICAMENTE un JSON con esta forma exacta:
+function buildPrompt(art: unknown, anteriores: string[]) {
+  return `Comprobaciones:
+${COMPROBACIONES_IA.map((c) => `- ${c.id}: ${c.pregunta}`).join("\n")}
+${anteriores.length ? `\nEn la versión anterior incumplían: ${anteriores.join(", ")}. Comprueba si ya están arregladas. Las demás solo pueden incumplir si la violación es clara.\n` : ""}
+Devuelve ÚNICAMENTE este JSON, con TODAS las comprobaciones:
+{ "resultados": [ { "id": "...", "cumple": true|false, "donde": "frase o sección que falla (máx. 25 palabras, vacío si cumple)", "arreglo": "qué hacer (máx. 30 palabras, vacío si cumple)", "necesita_dato": false } ] }
 
-{
-  "criterios": {
-    "geo_citas_ia": { "nota": 0-10, "motivo": "¿la citaría y recomendaría una IA? respuesta directa, frases autónomas, datos atribuidos con año, valor propio frente a la web oficial, InterRoom Murcia definida" },
-    "utilidad_practica": { "nota": 0-10, "motivo": "¿puede el lector ejecutar el trámite o la decisión sin buscar nada más? ¿hay sección «en la práctica» con pasos cerrados (dónde, tipo de cita, papeles exactos, coste, plazo, qué hacer si falla)? ¿distingue casos reales y dice a quién NO le hace falta? Cita lo que falta." },
-    "fiabilidad": { "nota": 0-10, "motivo": "datos concretos respaldados por las fuentes citadas; fuentes oficiales y primarias; nada afirmado con más fuerza que su fuente" },
-    "seo": { "nota": 0-10, "motivo": "una sola intención de búsqueda; keyword en título, H1, meta e intro; entidades locales" },
-    "voz_originalidad": { "nota": 0-10, "motivo": "suena a escritor de oficio con criterio local, o a IA genérica; tics prohibidos; testimonios inventados; urgencia falsa" },
-    "estructura_mobile": { "nota": 0-10, "motivo": "párrafos cortos, escaneable en 390 px, ritmo de frases" },
-    "cta_marca": { "nota": 0-10, "motivo": "menciones naturales de InterRoom Murcia; UNA reflexión que mueve a decidir en la sección 3 o 4, verdadera y útil sin vender; CTA de un paso pequeño que no repite el resumen" },
-    "faq_util": { "nota": 0-10, "motivo": "5 preguntas como las haría un estudiante en ChatGPT, respuestas útiles que no repiten el cuerpo" }
-  },
-  "riesgos": ["problemas graves, cada uno citando la frase o sección; [] si no hay"],
-  "sugerencias_top3": ["3 acciones concretas, en imperativo, que más subirían la nota"]
-}
-
-MEDIDAS OBJETIVAS YA CALCULADAS EN CÓDIGO (ciertas; no las contradigas, úsalas):
-${objetivos.length ? objetivos.map((o) => `- ${o}`).join("\n") : "- Ninguna incidencia medible."}
-
-Artículo a auditar:
+Artículo:
 ${JSON.stringify(art)}`;
 }
 
-// Pesos de cada criterio en la nota global.
-const PESOS: Record<string, number> = {
-  geo_citas_ia: 5,
-  utilidad_practica: 3,
-  fiabilidad: 3,
-  seo: 1,
-  voz_originalidad: 2,
-  estructura_mobile: 1,
-  cta_marca: 1,
-  faq_util: 1,
-};
-
-type Criterio = { nota: number; motivo: string };
+type Resultado = { id: string; cumple: boolean; donde?: string; arreglo?: string; necesita_dato?: boolean };
 
 export async function POST(req: NextRequest) {
   const apiKey = process.env.ANTHROPIC_API_KEY;
@@ -82,68 +68,62 @@ export async function POST(req: NextRequest) {
   if (!body?.h1) return NextResponse.json({ error: "Artículo requerido" }, { status: 400 });
 
   const anthropic = new Anthropic({ apiKey });
-  const hallazgos = medirArticulo(body);
+  const { anteriores, ...articulo } = body;
 
   return respuestaConLatido(async () => {
     const res = await anthropic.messages.create({
       model: "claude-sonnet-5-5",
-      max_tokens: 8000,
+      max_tokens: 12000,
       system: SYSTEM,
-      messages: [{ role: "user", content: buildPrompt(body, hallazgos.map((h) => (h.grave ? "[GRAVE] " : "") + h.texto)) }],
+      messages: [{ role: "user", content: buildPrompt(articulo, Array.isArray(anteriores) ? anteriores.map(String) : []) }],
     });
-    if (res.stop_reason === "max_tokens") {
-      return { error: "El Auditor se quedó sin espacio para responder. Vuelve a pulsar «Revisar»." };
-    }
-    const json = extraerJSON(textoDeRespuesta(res)) as
-      | { criterios?: Record<string, Criterio>; riesgos?: string[]; sugerencias_top3?: string[] }
-      | null;
-    if (!json || typeof json !== "object" || !json.criterios) {
-      return { error: "Respuesta del modelo no parseable" };
+    const json = extraerJSON(textoDeRespuesta(res)) as { resultados?: Resultado[] } | null;
+    const porId = new Map((json?.resultados ?? []).map((r) => [r.id, r]));
+    if (COMPROBACIONES_IA.some((c) => typeof porId.get(c.id)?.cumple !== "boolean")) {
+      return { error: "El Auditor no devolvió todas las comprobaciones. Vuelve a pulsar «Revisar»." };
     }
 
-    // Normaliza notas y calcula la global en código (no se fía del modelo).
-    const criterios: Record<string, Criterio> = {};
-    for (const [k, v] of Object.entries(json.criterios)) {
-      const nota = Math.max(0, Math.min(10, Number(v?.nota)));
-      if (!Number.isFinite(nota)) continue;
-      criterios[k] = { nota, motivo: String(v?.motivo ?? "") };
-    }
-    const claves = Object.keys(criterios);
-    if (claves.length === 0) return { error: "Respuesta del modelo sin criterios" };
-
-    let suma = 0;
-    let pesoTotal = 0;
-    for (const k of claves) {
-      const p = PESOS[k] ?? 1;
-      suma += criterios[k].nota * p;
-      pesoTotal += p;
-    }
-    const media = suma / pesoTotal;
-    const minimo = Math.min(...claves.map((k) => criterios[k].nota));
-    const graves = hallazgos.filter((h) => h.grave);
-    // Un punto débil no se puede esconder tras la media: tope = peor criterio + 2,
-    // y un fallo objetivo grave limita la nota a 7.
-    let global = Math.min(media, minimo + 2);
-    // El GEO manda: la global nunca supera en más de 1 punto a la nota GEO.
-    const geo = criterios.geo_citas_ia?.nota;
-    if (geo === undefined) return { error: "El Auditor no puntuó el GEO. Vuelve a pulsar «Revisar»." };
-    global = Math.min(global, geo + 1);
-    if (graves.length > 0) global = Math.min(global, 7);
-    global = Math.round(global * 10) / 10;
-
-    const riesgos = [
-      ...graves.map((h) => h.texto),
-      ...(Array.isArray(json.riesgos) ? json.riesgos.map(String) : []),
+    const hallazgos = medirArticulo(articulo);
+    const lista = [
+      ...COMPROBACIONES_IA.map((c) => {
+        const r = porId.get(c.id)!;
+        return {
+          id: c.id, criterio: c.criterio, peso: c.peso, cumple: r.cumple,
+          texto: [r.donde, r.arreglo].filter(Boolean).join(" → ") || c.pregunta,
+          necesita_dato: !!r.necesita_dato,
+        };
+      }),
+      ...Object.entries(COMPROBACIONES_CODIGO).map(([id, c]) => {
+        const mios = hallazgos.filter((h) => h.id === id);
+        return {
+          id, criterio: c.criterio as Criterio, peso: c.peso as number, cumple: mios.length === 0,
+          texto: mios.map((h) => h.texto).join(" "),
+          necesita_dato: "manual" in c && c.manual === true,
+        };
+      }),
     ];
-    const leves = hallazgos.filter((h) => !h.grave).map((h) => h.texto);
-    const sugerencias = Array.isArray(json.sugerencias_top3) ? json.sugerencias_top3.map(String).slice(0, 3) : [];
-    if (leves.length) sugerencias.push(`Detalles menores medidos: ${leves.join(" ")}`);
 
-    return ({
+    // Nota = parte del peso que se cumple. 10 solo si no falla nada.
+    const nota = (items: typeof lista) => {
+      const total = items.reduce((s, i) => s + i.peso, 0);
+      const bien = items.filter((i) => i.cumple).reduce((s, i) => s + i.peso, 0);
+      return Math.floor((bien / total) * 100) / 10;
+    };
+    const fallos = lista.filter((i) => !i.cumple).sort((a, b) => b.peso - a.peso);
+    let global = nota(lista);
+    if (fallos.some((f) => f.peso >= 3)) global = Math.min(global, 8.9);
+
+    const criterios: Record<string, { nota: number; motivo: string }> = {};
+    const orden: Criterio[] = ["geo_citas_ia", "utilidad_practica", "fiabilidad", "seo", "voz_originalidad", "estructura_mobile", "cta_marca", "faq_util"];
+    for (const k of orden) {
+      const items = lista.filter((i) => i.criterio === k);
+      criterios[k] = { nota: nota(items), motivo: `${items.filter((i) => i.cumple).length} de ${items.length} comprobaciones` };
+    }
+
+    return {
       puntuacion_global: global,
       criterios,
-      riesgos,
-      sugerencias_top3: sugerencias,
-    });
+      fallos: fallos.map(({ id, criterio, texto, necesita_dato }) => ({ id, criterio, texto, necesita_dato })),
+    };
   });
 }
