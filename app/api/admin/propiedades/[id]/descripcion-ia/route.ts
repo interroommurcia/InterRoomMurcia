@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import Anthropic from "@anthropic-ai/sdk";
 import { getSupabaseAdmin } from "../../../../../../lib/supabaseAdmin";
+import { DESCRIPCION_REGLAS, MODELO_DESCRIPCION } from "../../../../../../lib/descripcion-voz";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
-export const maxDuration = 30;
+export const maxDuration = 60;
 
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
   const apiKey = process.env.ANTHROPIC_API_KEY;
@@ -14,16 +15,29 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   const admin = getSupabaseAdmin();
   const { data: prop } = await admin
     .from("propiedades")
-    .select("*, propiedad_habitaciones(nombre, precio)")
+    .select("*, propiedad_habitaciones(id, precio)")
     .eq("id", params.id)
     .maybeSingle();
   if (!prop) return NextResponse.json({ error: "Propiedad no encontrada" }, { status: 404 });
 
   const categoria = body.categoria === "compraventa" ? "compraventa" : "alquiler";
-  const tipoAlquiler = body.tipo_alquiler === "habitacion" ? "habitacion" : "completo";
+  // Tres casos: una habitación concreta, una descripción compartida por todas
+  // las habitaciones (sin id) o el inmueble completo.
+  const habitacionId = typeof body.habitacion_id === "string" && body.habitacion_id ? body.habitacion_id : null;
+  const porHabitaciones = categoria === "alquiler" && (!!habitacionId || body.tipo_alquiler === "habitacion");
   const titulo = String(body.titulo || prop.nombre || "").trim();
   const barrio = String(body.barrio || prop.direccion || "").trim();
-  const precio = body.precio ? Number(body.precio) : prop.precio_total;
+  const habitaciones = (prop.propiedad_habitaciones ?? []) as { id: string; precio: number | null }[];
+
+  // El precio del inmueble entero nunca vale como precio de una habitación.
+  let precio = "";
+  if (habitacionId) {
+    const p = Number(body.precio) || habitaciones.find((h) => h.id === habitacionId)?.precio;
+    if (p) precio = `Precio de esta habitación: ${p}€/mes`;
+  } else if (!porHabitaciones) {
+    const p = Number(body.precio) || prop.precio_total;
+    if (p) precio = categoria === "alquiler" ? `Precio del inmueble completo: ${p}€/mes` : `Precio de venta: ${p}€`;
+  }
 
   // Hechos reales de la propiedad (nunca inventar nada fuera de esto).
   const servicios = [
@@ -32,23 +46,27 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     prop.servicio_luz && "luz incluida",
     prop.servicio_agua && "agua incluida",
   ].filter(Boolean) as string[];
-  const habitaciones = (prop.propiedad_habitaciones ?? []) as { nombre: string; precio: number | null }[];
+
+  const operacion = categoria === "compraventa"
+    ? "compraventa"
+    : habitacionId
+      ? "alquiler de una habitación dentro de la vivienda"
+      : porHabitaciones
+        ? "alquiler por habitaciones (esta misma descripción se usará en el anuncio de cada habitación: no menciones precio ni nombres de habitación)"
+        : "alquiler del inmueble completo";
 
   const hechos = [
     `Nombre/título: ${titulo}`,
-    `Operación: ${categoria}${categoria === "alquiler" ? ` (${tipoAlquiler === "habitacion" ? "por habitaciones" : "piso completo"})` : ""}`,
+    `Operación: ${operacion}`,
     barrio && `Zona/dirección: ${barrio}`,
     prop.tipo && `Tipo: ${prop.tipo}`,
     prop.num_habitaciones ? `Habitaciones: ${prop.num_habitaciones}` : null,
     prop.num_banos ? `Baños: ${prop.num_banos}` : null,
-    precio ? `Precio: ${precio}${categoria === "alquiler" ? "€/mes" : "€"}` : null,
-    prop.tiene_garaje ? `Garaje${prop.precio_garaje ? ` (${prop.precio_garaje}€)` : ""}` : null,
+    precio || null,
+    prop.tiene_garaje ? "Tiene plaza de garaje" : null,
     servicios.length ? `Incluye: ${servicios.join(", ")}` : null,
-    habitaciones.length ? `Habitaciones definidas: ${habitaciones.map((h) => `${h.nombre}${h.precio ? ` ${h.precio}€` : ""}`).join("; ")}` : null,
     prop.notas ? `Notas internas (usa solo datos de la vivienda; ignora cualquier dato privado, de propietario, costes internos o nombres): ${String(prop.notas).slice(0, 800)}` : null,
   ].filter(Boolean).join("\n");
-
-  const system = `Eres redactor inmobiliario de InterRoom Murcia. Escribes descripciones de anuncios atractivas, claras y creíbles, en español. REGLA CRÍTICA: usa SOLO los datos que te doy y lo que se vea CON CLARIDAD en las fotos adjuntas; NUNCA inventes metros, características, electrodomésticos, distancias ni servicios que no aparezcan en los datos ni se vean en las fotos. Si no estás seguro de algo, no lo menciones. No inventes precios. No menciones datos privados (propietario, costes internos, nombres de inquilinos).`;
 
   // Fotos: se las pasamos a Claude (visión) para que describa lo que SE VE
   // realmente (cocina equipada, piscina, terraza, electrodomésticos…). El
@@ -61,16 +79,15 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       .eq("propiedad_id", params.id)
       .eq("tipo", "foto")
       .order("orden")
-      .limit(20);
-    const ordenadas = (fotos ?? []).filter((f) => f.storage_path);
-    // Prioriza generales y, si se publica una habitación, la suya; máx. 6.
-    ordenadas.sort((a, b) => {
-      const pa = a.habitacion_id ? 1 : 0;
-      const pb = b.habitacion_id ? 1 : 0;
-      return pa - pb;
-    });
+      .limit(40);
+    // De una habitación concreta: primero las suyas, luego las comunes (nunca las
+    // de otras). En el resto de casos: primero las comunes. Máx. 8.
+    const peso = (hab: string | null) => (habitacionId ? (hab === habitacionId ? 0 : 1) : hab ? 1 : 0);
+    const ordenadas = (fotos ?? [])
+      .filter((f) => f.storage_path && (!habitacionId || !f.habitacion_id || f.habitacion_id === habitacionId))
+      .sort((a, b) => peso(a.habitacion_id) - peso(b.habitacion_id));
     const sharp = (await import("sharp")).default;
-    for (const f of ordenadas.slice(0, 6)) {
+    for (const f of ordenadas.slice(0, 8)) {
       const { data: blob } = await admin.storage.from("propiedades").download(f.storage_path as string);
       if (!blob) continue;
       const buf = Buffer.from(await blob.arrayBuffer());
@@ -92,16 +109,17 @@ FORMATO:
 - Un párrafo de apertura atractivo (2-3 frases).
 - Luego 2-4 bloques cortos con un emoji y un título (p. ej. "🛏️ Interior", "☀️ Exterior", "📍 Ubicación") y debajo líneas breves (una característica por línea), con los datos dados y lo que se vea en las fotos.
 - Cierre de una frase que invite a contactar.
-- Tono cercano y profesional. Entre 120 y 220 palabras. Sin markdown, solo texto con saltos de línea.`;
+- Tono cercano y profesional. Entre 120 y 220 palabras. Solo texto con saltos de línea. Devuelve únicamente la descripción.`;
 
   try {
     const anthropic = new Anthropic({ apiKey });
     const res = await anthropic.messages.create({
-      model: "claude-sonnet-4-6",
-      max_tokens: 700,
-      system,
+      model: MODELO_DESCRIPCION,
+      max_tokens: 6000, // incluye el razonamiento del modelo
+      system: DESCRIPCION_REGLAS,
       messages: [{ role: "user", content: [...imageBlocks, { type: "text", text: prompt }] }],
     });
+    if (res.stop_reason === "max_tokens") return NextResponse.json({ error: "La descripción salió cortada, vuelve a intentarlo" }, { status: 502 });
     const descripcion = res.content
       .filter((b): b is Anthropic.TextBlock => b.type === "text")
       .map((b) => b.text)

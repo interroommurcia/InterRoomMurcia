@@ -158,7 +158,7 @@ export function PublicarBloque({
     const res = await fetch(`/api/admin/propiedades/${propiedadId}/publicar`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ habitacion_id: habitacionId, zona, titulo, barrio, precio_mes: precio, descripcion, categoria, estado: esProximamente ? "proximamente" : "disponible", num_habitaciones: numHabitaciones ?? null, num_banos: numBanos ?? null, incluir_complementarias: incluirFotosHab }),
+      body: JSON.stringify({ habitacion_id: habitacionId, zona, titulo, barrio, precio_mes: precio, descripcion, categoria, tipo_alquiler: habitacionId ? "habitacion" : "completo", estado: esProximamente ? "proximamente" : "disponible", num_habitaciones: numHabitaciones ?? null, num_banos: numBanos ?? null, incluir_complementarias: incluirFotosHab }),
     });
     const data = await res.json();
     setPublicando(false);

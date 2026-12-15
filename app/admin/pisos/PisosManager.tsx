@@ -544,6 +544,7 @@ function PisoFields({ piso, isEdit }: { piso?: Piso; isEdit?: boolean }) {
           ascensor: data.get("ascensor"),
           garaje: data.get("garaje"),
           terraza: data.get("terraza"),
+          piscina: data.get("piscina"),
         }),
       });
       const json = await res.json().catch(() => ({}));
