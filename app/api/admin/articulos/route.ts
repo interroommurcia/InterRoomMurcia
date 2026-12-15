@@ -46,7 +46,7 @@ export async function POST(req: NextRequest) {
 
   // Portada: la que llega; si no, la que ya tenía ese slug; si no, una del banco
   // de fotos reales. Si el banco falla, el artículo se guarda igual sin portada.
-  let portada: { hero_image?: string | null; hero_image_thumb?: string | null } = { hero_image, hero_image_thumb };
+  let portada: { hero_image?: string | null; hero_image_thumb?: string | null } = { hero_image, hero_image_thumb: hero_image_thumb || hero_image };
   if (!hero_image) {
     const previo = await supabaseAdmin.from("articulos").select("hero_image, hero_image_thumb").eq("slug", slug).maybeSingle();
     if (previo.data?.hero_image) {
@@ -114,6 +114,15 @@ export async function PUT(req: NextRequest) {
   const supabaseAdmin = getSupabaseAdmin();
   const { id, ...fields } = await req.json();
   if (!id) return NextResponse.json({ error: "id requerido" }, { status: 400 });
+
+  // El listado y el blog pintan la MINIATURA: si cambia la portada (o no tenía
+  // miniatura) y no llega una, se usa la propia portada.
+  if (fields.hero_image !== undefined && fields.hero_image_thumb === undefined) {
+    const previo = await supabaseAdmin.from("articulos").select("hero_image, hero_image_thumb").eq("id", id).maybeSingle();
+    if (previo.data && (previo.data.hero_image !== fields.hero_image || !previo.data.hero_image_thumb)) {
+      fields.hero_image_thumb = fields.hero_image;
+    }
+  }
 
   const { data, error } = await supabaseAdmin
     .from("articulos")
