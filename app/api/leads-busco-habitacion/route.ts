@@ -44,6 +44,7 @@ export async function POST(req: NextRequest) {
   }
 
   if (esBot({ nombre, telefono: telefono ?? undefined, email: email ?? undefined })) {
+    console.warn(`[leads-busco-habitacion] descartado por antispam nombre="${nombre}" email=${email ?? "—"} tel=${telefono ?? "—"}`);
     return NextResponse.json({ ok: true, filtered: true });
   }
 

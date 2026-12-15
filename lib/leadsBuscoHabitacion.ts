@@ -45,7 +45,12 @@ export async function crearLeadBuscoHabitacion(data: {
 }) {
   await ensureTable();
 
-  // Deduplica por email o teléfono: si ya se apuntó, actualiza en vez de duplicar.
+  let id: number | undefined;
+  let repetido = false;
+
+  // Deduplica por email o teléfono: si ya se apuntó, actualiza la fila (sin
+  // duplicar), la sube arriba como reciente y la marca de nuevo como pendiente
+  // para que se vea que ha vuelto a escribir.
   if (data.email || data.telefono) {
     const { rows: existentes } = await sql<{ id: number }>`
       SELECT id FROM leads_busco_habitacion
@@ -60,25 +65,33 @@ export async function crearLeadBuscoHabitacion(data: {
             email = COALESCE(${data.email}, email),
             telefono = COALESCE(${data.telefono}, telefono),
             mensaje = COALESCE(${data.mensaje}, mensaje),
-            consentimiento = ${data.consentimiento}
+            consentimiento = ${data.consentimiento},
+            origen = ${data.origen},
+            created_at = now(),
+            contactado = false,
+            contactado_at = NULL
         WHERE id = ${existentes[0].id};
       `;
-      return existentes[0].id;
+      id = existentes[0].id;
+      repetido = true;
     }
   }
 
-  const { rows } = await sql<{ id: number }>`
-    INSERT INTO leads_busco_habitacion (nombre, email, telefono, mensaje, consentimiento, origen)
-    VALUES (${data.nombre}, ${data.email}, ${data.telefono}, ${data.mensaje}, ${data.consentimiento}, ${data.origen})
-    RETURNING id;
-  `;
-  const nuevoId = rows[0]?.id;
-  console.log(`[busco-habitacion] guardado id=${nuevoId} email=${data.email ?? "—"} tel=${data.telefono ?? "—"} origen=${data.origen}`);
+  if (!id) {
+    const { rows } = await sql<{ id: number }>`
+      INSERT INTO leads_busco_habitacion (nombre, email, telefono, mensaje, consentimiento, origen)
+      VALUES (${data.nombre}, ${data.email}, ${data.telefono}, ${data.mensaje}, ${data.consentimiento}, ${data.origen})
+      RETURNING id;
+    `;
+    id = rows[0]?.id;
+  }
+  const nuevoId = id;
+  console.log(`[busco-habitacion] ${repetido ? "actualizado" : "guardado"} id=${nuevoId} email=${data.email ?? "—"} tel=${data.telefono ?? "—"} origen=${data.origen}`);
 
   const chatIds = (process.env.TELEGRAM_CHAT_ID ?? "").split(",").map((id) => id.trim()).filter(Boolean);
   if (chatIds.length) {
     const texto = [
-      "🎓 Busco habitación (estudiante)",
+      repetido ? "🎓 Busco habitación (ya estaba apuntado, ha vuelto a escribir)" : "🎓 Busco habitación (estudiante)",
       `Nombre: ${data.nombre || "—"}`,
       `Email: ${data.email ?? "—"}`,
       `Teléfono: ${data.telefono ?? "—"}`,
