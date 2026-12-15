@@ -34,7 +34,8 @@ export function elegirFoto(fotos: FotoBanco[], art: Texto, usos: Map<string, num
   const titulo = norm(`${art.keyword ?? ""} ${art.h1 ?? ""}`);
   const todo = `${titulo} ${norm(art.intro ?? "")}`;
   const ciudad = /cartagena|upct/.test(titulo) ? "cartagena" : "murcia";
-  const tipo = TRAMITE.test(todo) ? "ayuntamiento" : "paisaje";
+  // Solo título y keyword: en la intro «ayuda» sale siempre («InterRoom ayuda a…»).
+  const tipo = TRAMITE.test(titulo) ? "ayuntamiento" : "paisaje";
 
   const semilla = [...art.slug].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7);
   const orden = fotos
