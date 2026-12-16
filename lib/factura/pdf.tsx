@@ -60,7 +60,19 @@ const s = StyleSheet.create({
   qrBox: { width: 78, height: 78, marginRight: 10 },
   qrVisit: { fontSize: 10, letterSpacing: 1, color: ACCENT_DARK, fontFamily: "Helvetica-Bold" },
   qrUrl: { fontSize: 9, color: INK_SOFT },
-  qrClaim: { fontSize: 7.5, color: "#a8a29e", marginTop: 8 },
+
+  promo: { marginTop: "auto", marginHorizontal: 44, paddingTop: 18 },
+  reforma: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", backgroundColor: ACCENT, borderRadius: 12, paddingVertical: 9, paddingHorizontal: 16 },
+  reformaT: { flex: 1, fontSize: 11, color: "#fff", lineHeight: 1.3, paddingRight: 12 },
+  bold: { fontFamily: "Helvetica-Bold" },
+  reformaS: { backgroundColor: "#fff", color: ACCENT_DARK, fontFamily: "Helvetica-Bold", fontSize: 8.5, paddingVertical: 6, paddingHorizontal: 10, borderRadius: 10 },
+  reformaTel: { fontSize: 7.5, color: "#fff", fontFamily: "Helvetica-Bold", marginTop: 4 },
+  ctas: { flexDirection: "row", marginTop: 8 },
+  cta: { flex: 1, backgroundColor: INK, borderRadius: 12, paddingVertical: 10, paddingHorizontal: 14 },
+  ctaAlt: { backgroundColor: ACCENT_LIGHT, borderWidth: 1.2, borderColor: ACCENT, marginLeft: 10 },
+  ctaT: { fontSize: 11, fontFamily: "Helvetica-Bold", color: "#fff", lineHeight: 1.3 },
+  ctaAcc: { color: ACCENT },
+  ctaS: { fontSize: 8.5, color: "#e5e5e5", marginTop: 5 },
 
   totals: { width: 220 },
   totLine: { flexDirection: "row", justifyContent: "space-between", paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: LINE },
@@ -157,7 +169,6 @@ function FacturaDoc({ f, qrDataUrl }: { f: Factura; qrDataUrl: string | null }) 
                   <Text style={s.qrUrl}>{EMISOR.web}</Text>
                 </View>
               </View>
-              <Text style={s.qrClaim}>Vendemos tu vivienda por el 1,5% de comisión.</Text>
             </View>
             <View style={s.totals}>
               <View style={s.totLine}><Text style={s.totK}>Subtotal (base)</Text><Text style={s.totV}>{euro(f.base)}</Text></View>
@@ -170,6 +181,31 @@ function FacturaDoc({ f, qrDataUrl }: { f: Factura; qrDataUrl: string | null }) 
           </View>
 
           <Text style={s.thanks}>GRACIAS POR SU CONFIANZA</Text>
+        </View>
+
+        {/* Mismo pie promocional que el informe de rentabilidad express */}
+        <View style={s.promo} wrap={false}>
+          <View style={s.reforma}>
+            <Text style={s.reformaT}>
+              Aprovecha nuestra <Text style={s.bold}>Integración 360</Text> y pídenos presupuesto para tu reforma
+            </Text>
+            <View style={{ alignItems: "center" }}>
+              <Text style={s.reformaS}>{EMISOR.email}</Text>
+              <Text style={s.reformaTel}>WhatsApp y llamadas: {EMISOR.telefono_contacto}</Text>
+            </View>
+          </View>
+          <View style={s.ctas}>
+            <View style={s.cta}>
+              <Text style={s.ctaT}>¿Hablamos de <Text style={s.ctaAcc}>tu piso concreto</Text>?</Text>
+              <Text style={s.ctaS}>Valoración gratis en 48 h</Text>
+            </View>
+            <View style={[s.cta, s.ctaAlt]}>
+              <Text style={[s.ctaT, { color: INK }]}>
+                Vendemos tu casa por solo el <Text style={s.ctaAcc}>1,5% de comisión</Text>
+              </Text>
+              <Text style={[s.ctaS, { color: INK_SOFT }]}>¡Llámanos y te informamos!</Text>
+            </View>
+          </View>
         </View>
       </Page>
     </Document>
