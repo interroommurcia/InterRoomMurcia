@@ -115,8 +115,9 @@ export default function CalculadoraRentabilidad() {
     const Cw = num(v.Cw);
     const Cl = num(v.Cl);
     const Ocn = Math.min(N, Math.max(1, num(v.Oc) || N));
-    const Mt = Math.min(12, Math.max(1, num(v.Mt)));
-    const Mh = Math.min(12, Math.max(1, num(v.Mh)));
+    // Campo de meses vacío = el valor que se ve en gris (antes se calculaba 1 mes).
+    const Mt = Math.min(12, Math.max(1, num(v.Mt || placeholders.Mt)));
+    const Mh = Math.min(12, Math.max(1, num(v.Mh || placeholders.Mh)));
 
     const A_bruto = Rv;
     const A_com = Rv * COM_A * IVA;
